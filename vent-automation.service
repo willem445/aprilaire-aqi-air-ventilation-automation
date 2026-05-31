@@ -1,0 +1,22 @@
+[Unit]
+Description=Vent Automation Web App
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/aprilaire-aqi-air-ventilation-automation
+# uv run starts uvicorn inside the project's virtual environment
+ExecStart=/home/pi/.local/bin/uv run uvicorn webapp.main:app --host 0.0.0.0 --port 8080 --workers 1
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+# Environment overrides — edit as needed
+Environment="PURPLEAIR_URL=http://192.168.4.4"
+Environment="VENT_PIN=5"
+Environment="DEHUM_PIN=22"
+Environment="DHT11_PIN=4"
+
+[Install]
+WantedBy=multi-user.target

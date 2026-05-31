@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vent Automation Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" crossorigin="anonymous"></script>
+  <style>
+    /* ---- Reset & base ---- */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2e3250;
+      --accent: #4f8ef7;
+      --accent2: #34d399;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --radius: 10px;
+      --shadow: 0 2px 12px rgba(0,0,0,0.4);
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 0;
+    }
+
+    /* ---- Layout ---- */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: 0.02em; }
+    header .subtitle { font-size: 0.8rem; color: var(--text-muted); }
+    .status-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--danger); flex-shrink: 0;
+      transition: background 0.4s;
+    }
+    .status-dot.live { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+
+    main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+
+    /* ---- Grid ---- */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+
+    /* ---- Card ---- */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-title {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card-title svg { width: 14px; height: 14px; opacity: 0.7; }
+
+    /* ---- Stat tiles ---- */
+    .stat { text-align: center; }
+    .stat-value { font-size: 2.2rem; font-weight: 700; line-height: 1.1; }
+    .stat-unit { font-size: 0.85rem; color: var(--text-muted); margin-top: 2px; }
+    .stat-label { font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; }
+
+    /* ---- Device cards ---- */
+    .device-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .device-name { font-weight: 600; font-size: 0.95rem; }
+    .device-sub  { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+    .badge {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+      padding: 3px 9px; border-radius: 20px;
+      letter-spacing: 0.05em;
+    }
+    .badge-on  { background: rgba(52,211,153,0.2); color: var(--accent2); border: 1px solid rgba(52,211,153,0.4); }
+    .badge-off { background: rgba(148,163,184,0.1); color: var(--text-muted); border: 1px solid rgba(148,163,184,0.2); }
+    .badge-override { background: rgba(245,158,11,0.2); color: var(--warn); border: 1px solid rgba(245,158,11,0.4); }
+    .badge-mode { background: rgba(79,142,247,0.15); color: var(--accent); border: 1px solid rgba(79,142,247,0.3); }
+
+    /* ---- Buttons ---- */
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+      background: var(--surface2);
+      color: var(--text);
+    }
+    .btn:hover  { filter: brightness(1.2); }
+    .btn:active { transform: scale(0.97); }
+    .btn-on     { border-color: rgba(52,211,153,0.5); color: var(--accent2); }
+    .btn-off    { border-color: rgba(239,68,68,0.5);  color: var(--danger); }
+    .btn-auto   { border-color: rgba(79,142,247,0.5); color: var(--accent); }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* ---- Mode indicator ---- */
+    .mode-bar {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 16px;
+    }
+    .mode-label { font-size: 0.75rem; color: var(--text-muted); }
+    .mode-value { font-weight: 700; font-size: 0.9rem; color: var(--accent); }
+
+    /* ---- Sensor cards ---- */
+    .sensor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .sensor-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+    .sensor-title { font-size: 0.85rem; font-weight: 600; margin-bottom: 10px; }
+    .sensor-type  { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .field-row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .field-row:last-child { border-bottom: none; }
+    .field-name  { font-size: 0.78rem; color: var(--text-muted); }
+    .field-value { font-size: 0.95rem; font-weight: 600; }
+    .field-unit  { font-size: 0.72rem; color: var(--text-muted); margin-left: 3px; }
+
+    /* ---- Plotly chart containers ---- */
+    .chart-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .chart-title { font-size: 0.8rem; font-weight: 600; margin-bottom: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.07em; }
+    .chart-div   { width: 100%; height: 260px; }
+
+    /* ---- Add sensor form ---- */
+    .form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+    .form-field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; }
+    .form-field label { font-size: 0.72rem; color: var(--text-muted); }
+    .form-field input {
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); padding: 7px 10px; border-radius: 6px; font-size: 0.85rem;
+    }
+    .form-field input:focus { outline: none; border-color: var(--accent); }
+
+    /* ---- Toast ---- */
+    #toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 18px;
+      font-size: 0.82rem; opacity: 0; transition: opacity 0.3s;
+      pointer-events: none; z-index: 9999; max-width: 300px;
+    }
+    #toast.show { opacity: 1; }
+
+    /* ---- Section spacing ---- */
+    section + section { margin-top: 20px; }
+    section > h2 {
+      font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--text-muted); margin-bottom: 12px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    section > h2::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+    /* ---- Responsive ---- */
+    @media (max-width: 600px) {
+      .stat-value { font-size: 1.6rem; }
+      .btn-group  { justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="status-dot" id="statusDot"></div>
+  <div>
+    <h1>Vent Automation Dashboard</h1>
+    <div class="subtitle" id="lastUpdated">Connecting…</div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── System Status ─────────────────────────────────────────────── -->
+  <section>
+    <h2>System Status</h2>
+    <div style="margin-bottom:12px;">
+      <div class="mode-bar">
+        <span class="mode-label">Automation mode:</span>
+        <span class="mode-value" id="automationMode">—</span>
+      </div>
+    </div>
+    <div class="grid-2">
+
+      <!-- Vent card -->
+      <div class="card">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 8v4l3 3"/></svg>
+          Fresh Air Vent
+        </div>
+        <div class="device-row">
+          <div>
+            <div class="device-name">Aprilaire Vent</div>
+            <div class="device-sub" id="ventReason">—</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="badge badge-off" id="ventStateBadge">OFF</span>
+            <span class="badge badge-override" id="ventOverrideBadge" style="display:none;">OVERRIDE</span>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-on"   onclick="setVentOverride('on')">Force ON</button>
+          <button class="btn btn-off"  onclick="setVentOverride('off')">Force OFF</button>
+          <button class="btn btn-auto" onclick="clearVentOverride()">Auto</button>
+        </div>
+      </div>
+
+      <!-- Dehumidifier card -->
+      <div class="card">
+        <div class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l.01 20"/><path d="M6 8s2 2 6 2 6-2 6-2"/><path d="M4 14s2 3 8 3 8-3 8-3"/></svg>
+          Dehumidifier
+        </div>
+        <div class="device-row">
+          <div>
+            <div class="device-name">Whole-home Dehumidifier</div>
+            <div class="device-sub" id="dehumReason">—</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="badge badge-off" id="dehumStateBadge">OFF</span>
+            <span class="badge badge-override" id="dehumOverrideBadge" style="display:none;">OVERRIDE</span>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-on"   onclick="setDehumOverride('on')">Force ON</button>
+          <button class="btn btn-off"  onclick="setDehumOverride('off')">Force OFF</button>
+          <button class="btn btn-auto" onclick="clearDehumOverride()">Auto</button>
+        </div>
+      </div>
+
+    </div><!-- /grid-2 -->
+  </section>
+
+  <!-- ── Key Metrics ───────────────────────────────────────────────── -->
+  <section>
+    <h2>Key Metrics</h2>
+    <div class="grid-3">
+      <div class="card stat">
+        <div class="stat-value" id="metricAqi">—</div>
+        <div class="stat-unit">AQI (PM2.5)</div>
+        <div class="stat-label">Outdoor</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-value" id="metricOutTemp">—</div>
+        <div class="stat-unit">°F</div>
+        <div class="stat-label">Outdoor Temp</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-value" id="metricOutHum">—</div>
+        <div class="stat-unit">%</div>
+        <div class="stat-label">Outdoor Humidity</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-value" id="metricInTemp">—</div>
+        <div class="stat-unit">°F</div>
+        <div class="stat-label">Indoor Temp</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-value" id="metricInHum">—</div>
+        <div class="stat-unit">%</div>
+        <div class="stat-label">Indoor Humidity</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Sensor Readings ───────────────────────────────────────────── -->
+  <section>
+    <h2>All Sensors</h2>
+    <div class="sensor-grid" id="sensorGrid">
+      <div style="color:var(--text-muted);font-size:0.85rem;">Loading sensors…</div>
+    </div>
+  </section>
+
+  <!-- ── Cycle Timeline ────────────────────────────────────────────── -->
+  <section>
+    <h2>Cycle Timeline</h2>
+    <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;">
+      <label style="font-size:0.8rem;color:var(--text-muted);">Look-back:</label>
+      <select id="historyHours" onchange="refreshCharts()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;font-size:0.8rem;">
+        <option value="6">6 h</option>
+        <option value="24" selected>24 h</option>
+        <option value="48">48 h</option>
+        <option value="168">7 days</option>
+      </select>
+    </div>
+
+    <div class="chart-wrap">
+      <div class="chart-title">Vent &amp; Dehumidifier Events</div>
+      <div class="chart-div" id="chartTimeline"></div>
+    </div>
+
+    <div class="chart-wrap">
+      <div class="chart-title">AQI History</div>
+      <div class="chart-div" id="chartAqi"></div>
+    </div>
+
+    <div class="chart-wrap">
+      <div class="chart-title">Temperature History</div>
+      <div class="chart-div" id="chartTemp"></div>
+    </div>
+
+    <div class="chart-wrap">
+      <div class="chart-title">Humidity History</div>
+      <div class="chart-div" id="chartHum"></div>
+    </div>
+  </section>
+
+  <!-- ── Add Sensor ────────────────────────────────────────────────── -->
+  <section>
+    <h2>Add Sensor</h2>
+    <div class="card">
+      <div class="card-title">Register a new HTTP-JSON sensor (PurpleAir-compatible)</div>
+      <div class="form-row">
+        <div class="form-field">
+          <label>Sensor ID</label>
+          <input id="newSensorId" placeholder="e.g. outdoor_east" />
+        </div>
+        <div class="form-field">
+          <label>Display Name</label>
+          <input id="newSensorName" placeholder="e.g. Outdoor East" />
+        </div>
+        <div class="form-field" style="flex:2;">
+          <label>Base URL</label>
+          <input id="newSensorUrl" placeholder="http://192.168.x.x" />
+        </div>
+        <div class="form-field" style="flex:0 0 auto;">
+          <label>&nbsp;</label>
+          <button class="btn btn-primary" onclick="registerSensor()">Register</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast"></div>
+
+<!-- ── Plotly config ─────────────────────────────────────────────────── -->
+<script>
+const PLOTLY_LAYOUT_BASE = {
+  paper_bgcolor: 'transparent',
+  plot_bgcolor:  'transparent',
+  font:  { color: '#94a3b8', size: 11 },
+  xaxis: { gridcolor: '#2e3250', linecolor: '#2e3250', zerolinecolor: '#2e3250' },
+  yaxis: { gridcolor: '#2e3250', linecolor: '#2e3250', zerolinecolor: '#2e3250' },
+  margin: { t: 10, b: 50, l: 50, r: 20 },
+  legend: { bgcolor: 'transparent', font: { color: '#94a3b8' } },
+  hovermode: 'x unified',
+};
+
+const PLOTLY_CONFIG = { displayModeBar: false, responsive: true };
+
+// ── State ──────────────────────────────────────────────────────────────
+let chartsInitialized = false;
+
+// ── Utilities ──────────────────────────────────────────────────────────
+function toast(msg, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = isError ? '#ef4444' : '#4f8ef7';
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+async function api(path, method = 'GET', body = null) {
+  const opts = { method, headers: {} };
+  if (body !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`${method} ${path} → ${res.status}: ${txt}`);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+function fmt(v, decimals = 1) {
+  return v != null ? Number(v).toFixed(decimals) : '—';
+}
+
+// ── Summary polling ────────────────────────────────────────────────────
+async function pollSummary() {
+  try {
+    const data = await api('/api/dashboard/summary');
+    applySystemState(data.system);
+    applySensors(data.sensors);
+    document.getElementById('statusDot').classList.add('live');
+    const ts = data.system?.timestamp
+      ? new Date(data.system.timestamp).toLocaleTimeString()
+      : new Date().toLocaleTimeString();
+    document.getElementById('lastUpdated').textContent = `Last updated: ${ts}`;
+  } catch (e) {
+    document.getElementById('statusDot').classList.remove('live');
+    console.warn('Summary poll failed:', e);
+  }
+}
+
+function applySystemState(sys) {
+  if (!sys) return;
+
+  // Automation mode
+  document.getElementById('automationMode').textContent =
+    (sys.automation_mode || '—').replace(/_/g, ' ').toUpperCase();
+
+  // Vent
+  const ventOn = !!sys.vent_state;
+  const ventOverride = sys.vent_override != null;
+  const vb = document.getElementById('ventStateBadge');
+  vb.textContent  = ventOn ? 'ON' : 'OFF';
+  vb.className    = `badge ${ventOn ? 'badge-on' : 'badge-off'}`;
+  document.getElementById('ventOverrideBadge').style.display = ventOverride ? '' : 'none';
+
+  // Dehum
+  const dehumOn = !!sys.dehum_state;
+  const dehumOverride = sys.dehum_override != null;
+  const db = document.getElementById('dehumStateBadge');
+  db.textContent  = dehumOn ? 'ON' : 'OFF';
+  db.className    = `badge ${dehumOn ? 'badge-on' : 'badge-off'}`;
+  document.getElementById('dehumOverrideBadge').style.display = dehumOverride ? '' : 'none';
+
+  // Key metrics
+  document.getElementById('metricAqi').textContent     = fmt(sys.avg_aqi, 0);
+  document.getElementById('metricOutTemp').textContent  = fmt(sys.avg_outdoor_temp_f);
+  document.getElementById('metricOutHum').textContent   = fmt(sys.avg_outdoor_humidity);
+  document.getElementById('metricInTemp').textContent   = fmt(sys.indoor_temp_f);
+  document.getElementById('metricInHum').textContent    = fmt(sys.indoor_humidity);
+}
+
+function applySensors(sensors) {
+  const grid = document.getElementById('sensorGrid');
+  if (!sensors || Object.keys(sensors).length === 0) {
+    grid.innerHTML = '<div style="color:var(--text-muted);font-size:0.85rem;">No sensors registered.</div>';
+    return;
+  }
+  grid.innerHTML = '';
+  for (const [sid, info] of Object.entries(sensors)) {
+    const reading = info.reading;
+    const schema  = info.schema || {};
+    const values  = reading?.values || {};
+    const isValid = reading?.is_valid ?? false;
+    const stale   = reading?.metadata?.stale ? ' (stale)' : '';
+
+    let rows = '';
+    for (const [field, unit] of Object.entries(schema)) {
+      const val = values[field];
+      if (val == null) continue;
+      rows += `
+        <div class="field-row">
+          <span class="field-name">${field.replace(/_/g,' ')}</span>
+          <span>
+            <span class="field-value">${fmt(val)}</span>
+            <span class="field-unit">${unit}</span>
+          </span>
+        </div>`;
+    }
+    if (!rows) {
+      rows = '<div class="field-row" style="color:var(--text-muted);font-size:0.78rem;">' +
+        (isValid ? 'No data' : (reading?.error || 'Read failed')) + '</div>';
+    }
+
+    grid.innerHTML += `
+      <div class="sensor-card">
+        <div class="sensor-title">
+          ${info.name}
+          <span class="sensor-type" style="margin-left:6px;">${info.sensor_type}${stale}</span>
+        </div>
+        ${rows}
+      </div>`;
+  }
+}
+
+// ── Chart rendering ────────────────────────────────────────────────────
+async function refreshCharts() {
+  const hours = document.getElementById('historyHours').value;
+  try {
+    const [history, events] = await Promise.all([
+      api(`/api/dashboard/history?hours=${hours}`),
+      api(`/api/dashboard/events?hours=${hours}`),
+    ]);
+    drawTimeline(events, hours);
+    drawAqi(history);
+    drawTemp(history);
+    drawHum(history);
+    chartsInitialized = true;
+  } catch (e) {
+    console.warn('Chart refresh failed:', e);
+  }
+}
+
+function drawTimeline(events, hours) {
+  if (!events || events.length === 0) {
+    Plotly.newPlot('chartTimeline', [], {
+      ...PLOTLY_LAYOUT_BASE,
+      annotations: [{ text: 'No cycle events in this window', showarrow: false, font: { color: '#94a3b8' }, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }],
+    }, PLOTLY_CONFIG);
+    return;
+  }
+
+  // Build shape bands: scan events for on/off pairs
+  const ventEvents  = events.filter(e => e.event_type.startsWith('vent')).reverse();
+  const dehumEvents = events.filter(e => e.event_type.startsWith('dehum')).reverse();
+
+  const ventTrace  = buildTraceFromEvents(ventEvents,  'vent',  '#4f8ef7', 1);
+  const dehumTrace = buildTraceFromEvents(dehumEvents, 'dehum', '#34d399', 2);
+
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    yaxis: {
+      ...PLOTLY_LAYOUT_BASE.yaxis,
+      tickvals: [1, 2],
+      ticktext: ['Vent', 'Dehumidifier'],
+      range: [0.3, 2.7],
+    },
+    showlegend: false,
+  };
+  Plotly.newPlot('chartTimeline', [ventTrace, dehumTrace], layout, PLOTLY_CONFIG);
+}
+
+function buildTraceFromEvents(events, prefix, color, yVal) {
+  const x = [], y = [], text = [], marker = [];
+  for (const e of events) {
+    x.push(e.timestamp);
+    y.push(yVal);
+    const on = e.event_type.endsWith('_on');
+    text.push(`${on ? '▶ ON' : '■ OFF'} — ${e.reason || ''}`);
+    marker.push(on ? 1 : 0);
+  }
+  return {
+    x, y, text,
+    mode: 'markers+lines',
+    type: 'scatter',
+    marker: {
+      size: 8,
+      color: marker.map(m => m ? color : '#ef4444'),
+      symbol: marker.map(m => m ? 'circle' : 'square'),
+    },
+    line: { color, width: 2, shape: 'hv' },
+    hoverinfo: 'text+x',
+    name: prefix,
+  };
+}
+
+function drawAqi(history) {
+  const traces = [];
+  for (const [sid, data] of Object.entries(history)) {
+    if (!data.pm25_aqi) continue;
+    traces.push({
+      x: data.timestamps, y: data.pm25_aqi,
+      type: 'scatter', mode: 'lines', name: `${sid} PM2.5 AQI`,
+      line: { width: 2 },
+    });
+  }
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: 'AQI' },
+    shapes: [{ type: 'line', x0: 0, x1: 1, xref: 'paper', y0: 50, y1: 50, line: { color: '#ef4444', width: 1, dash: 'dot' } }],
+  };
+  Plotly.newPlot('chartAqi', traces.length ? traces : emptyTrace(), layout, PLOTLY_CONFIG);
+}
+
+function drawTemp(history) {
+  const traces = [];
+  for (const [sid, data] of Object.entries(history)) {
+    const field = sid.includes('dht11') ? 'temperature_f' : 'temperature_f';
+    if (!data[field]) continue;
+    traces.push({
+      x: data.timestamps, y: data[field],
+      type: 'scatter', mode: 'lines', name: sid,
+      line: { width: 2 },
+    });
+  }
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: '°F' },
+  };
+  Plotly.newPlot('chartTemp', traces.length ? traces : emptyTrace(), layout, PLOTLY_CONFIG);
+}
+
+function drawHum(history) {
+  const traces = [];
+  for (const [sid, data] of Object.entries(history)) {
+    if (!data.humidity) continue;
+    traces.push({
+      x: data.timestamps, y: data.humidity,
+      type: 'scatter', mode: 'lines', name: sid,
+      line: { width: 2 },
+    });
+  }
+  const layout = {
+    ...PLOTLY_LAYOUT_BASE,
+    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: '%', range: [0, 100] },
+  };
+  Plotly.newPlot('chartHum', traces.length ? traces : emptyTrace(), layout, PLOTLY_CONFIG);
+}
+
+function emptyTrace() {
+  return [{ x: [], y: [], type: 'scatter', mode: 'lines', name: 'No data' }];
+}
+
+// ── Override controls ──────────────────────────────────────────────────
+async function setVentOverride(state) {
+  try {
+    await api(`/api/controls/vent/${state}`, 'POST');
+    toast(`Vent forced ${state.toUpperCase()}`);
+    pollSummary();
+  } catch (e) { toast(e.message, true); }
+}
+async function clearVentOverride() {
+  try {
+    await api('/api/controls/vent', 'DELETE');
+    toast('Vent returned to Auto');
+    pollSummary();
+  } catch (e) { toast(e.message, true); }
+}
+async function setDehumOverride(state) {
+  try {
+    await api(`/api/controls/dehum/${state}`, 'POST');
+    toast(`Dehumidifier forced ${state.toUpperCase()}`);
+    pollSummary();
+  } catch (e) { toast(e.message, true); }
+}
+async function clearDehumOverride() {
+  try {
+    await api('/api/controls/dehum', 'DELETE');
+    toast('Dehumidifier returned to Auto');
+    pollSummary();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Add sensor ─────────────────────────────────────────────────────────
+async function registerSensor() {
+  const sensor_id = document.getElementById('newSensorId').value.trim();
+  const name      = document.getElementById('newSensorName').value.trim();
+  const base_url  = document.getElementById('newSensorUrl').value.trim();
+  if (!sensor_id || !name || !base_url) { toast('Please fill in all fields', true); return; }
+  try {
+    await api('/api/sensors/register', 'POST', { sensor_id, name, base_url });
+    toast(`Sensor "${name}" registered`);
+    ['newSensorId','newSensorName','newSensorUrl'].forEach(id => document.getElementById(id).value = '');
+    pollSummary();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Bootstrap ──────────────────────────────────────────────────────────
+pollSummary();
+refreshCharts();
+
+// Live summary every 5 s, charts every 60 s
+setInterval(pollSummary,   5_000);
+setInterval(refreshCharts, 60_000);
+</script>
+</body>
+</html>
