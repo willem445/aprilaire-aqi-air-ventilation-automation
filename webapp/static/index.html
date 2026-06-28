@@ -155,6 +155,38 @@
     }
     .form-field input:focus { outline: none; border-color: var(--accent); }
 
+    /* ---- Target sliders ---- */
+    .target-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .target { display: flex; flex-direction: column; gap: 10px; }
+    .target-head { display: flex; align-items: baseline; justify-content: space-between; }
+    .target-name { font-size: 0.9rem; font-weight: 600; }
+    .target-num {
+      display: flex; align-items: center; gap: 4px;
+    }
+    .target-num input {
+      width: 64px; text-align: right;
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); padding: 6px 8px; border-radius: 6px; font-size: 0.95rem; font-weight: 700;
+    }
+    .target-num input:focus { outline: none; border-color: var(--accent); }
+    .target-num .unit { font-size: 0.8rem; color: var(--text-muted); }
+    input[type=range] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 6px; border-radius: 3px;
+      background: var(--surface2); border: 1px solid var(--border);
+      outline: none; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
+    }
+    .target-scale { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--text-muted); }
+
     /* ---- Toast ---- */
     #toast {
       position: fixed; bottom: 20px; right: 20px;
@@ -253,6 +285,43 @@
     </div><!-- /grid-2 -->
   </section>
 
+  <!-- ── Auto Mode Targets ─────────────────────────────────────────── -->
+  <section>
+    <h2>Auto Mode Targets</h2>
+    <div class="card">
+      <div class="card-title">Target conditions automation tries to reach</div>
+      <div class="target-grid">
+
+        <!-- Target temperature -->
+        <div class="target">
+          <div class="target-head">
+            <span class="target-name">Target Temperature</span>
+            <span class="target-num">
+              <input type="number" id="targetTempNum" min="55" max="85" step="0.5" />
+              <span class="unit">°F</span>
+            </span>
+          </div>
+          <input type="range" id="targetTempRange" min="55" max="85" step="0.5" />
+          <div class="target-scale"><span>55°F</span><span>70°F</span><span>85°F</span></div>
+        </div>
+
+        <!-- Target humidity -->
+        <div class="target">
+          <div class="target-head">
+            <span class="target-name">Target Humidity</span>
+            <span class="target-num">
+              <input type="number" id="targetHumNum" min="20" max="70" step="1" />
+              <span class="unit">%</span>
+            </span>
+          </div>
+          <input type="range" id="targetHumRange" min="20" max="70" step="1" />
+          <div class="target-scale"><span>20%</span><span>45%</span><span>70%</span></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
   <!-- ── Key Metrics ───────────────────────────────────────────────── -->
   <section>
     <h2>Key Metrics</h2>
@@ -307,8 +376,8 @@
     </div>
 
     <div class="chart-wrap">
-      <div class="chart-title">Vent &amp; Dehumidifier Events</div>
-      <div class="chart-div" id="chartTimeline"></div>
+      <div class="chart-title">Vent &amp; Dehumidifier Run State</div>
+      <div class="chart-div" id="chartTimeline" style="height:320px;"></div>
     </div>
 
     <div class="chart-wrap">
@@ -512,54 +581,73 @@ async function refreshCharts() {
   }
 }
 
+// The backend emits naive-UTC ISO timestamps (no "Z"); the other charts feed
+// those straight to Plotly. Build the window bounds in the same naive-UTC
+// format so the step plot lines up with them.
+function utcNaiveISO(d) {
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+    .toISOString().slice(0, -1);   // drop trailing "Z"
+}
+
 function drawTimeline(events, hours) {
-  if (!events || events.length === 0) {
-    Plotly.newPlot('chartTimeline', [], {
-      ...PLOTLY_LAYOUT_BASE,
-      annotations: [{ text: 'No cycle events in this window', showarrow: false, font: { color: '#94a3b8' }, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5 }],
-    }, PLOTLY_CONFIG);
-    return;
-  }
+  // Window bounds for the step plots (naive-UTC strings).
+  const nowMs = Date.now();
+  const now   = utcNaiveISO(new Date(nowMs));
+  const start = utcNaiveISO(new Date(nowMs - hours * 3600 * 1000));
 
-  // Build shape bands: scan events for on/off pairs
-  const ventEvents  = events.filter(e => e.event_type.startsWith('vent')).reverse();
-  const dehumEvents = events.filter(e => e.event_type.startsWith('dehum')).reverse();
+  const ventTrace  = buildStepTrace(events, 'vent',  '#4f8ef7', start, now, 'y');
+  const dehumTrace = buildStepTrace(events, 'dehum', '#34d399', start, now, 'y2');
 
-  const ventTrace  = buildTraceFromEvents(ventEvents,  'vent',  '#4f8ef7', 1);
-  const dehumTrace = buildTraceFromEvents(dehumEvents, 'dehum', '#34d399', 2);
-
+  // Two stacked panels sharing one x-axis: vent on top, dehumidifier below.
+  // Each y-axis is a clean OFF(0)/ON(1) so run durations read as filled bands.
+  const yAxisCommon = {
+    gridcolor: '#2e3250', linecolor: '#2e3250', zerolinecolor: '#2e3250',
+    tickvals: [0, 1], ticktext: ['OFF', 'ON'], range: [-0.15, 1.15], fixedrange: true,
+  };
   const layout = {
     ...PLOTLY_LAYOUT_BASE,
-    yaxis: {
-      ...PLOTLY_LAYOUT_BASE.yaxis,
-      tickvals: [1, 2],
-      ticktext: ['Vent', 'Dehumidifier'],
-      range: [0.3, 2.7],
-    },
+    margin: { t: 20, b: 40, l: 50, r: 20 },
+    hovermode: 'x unified',
     showlegend: false,
+    xaxis:  { ...PLOTLY_LAYOUT_BASE.xaxis, anchor: 'y2', type: 'date' },
+    yaxis:  { ...yAxisCommon, domain: [0.56, 1.0],  title: { text: 'Vent', font: { size: 11 } } },
+    yaxis2: { ...yAxisCommon, domain: [0.0, 0.44], title: { text: 'Dehumidifier', font: { size: 11 } } },
   };
   Plotly.newPlot('chartTimeline', [ventTrace, dehumTrace], layout, PLOTLY_CONFIG);
 }
 
-function buildTraceFromEvents(events, prefix, color, yVal) {
-  const x = [], y = [], text = [], marker = [];
-  for (const e of events) {
+// Convert a list of on/off cycle events into a 0/1 step series spanning the
+// whole look-back window, so the chart shows exactly when (and how long) a
+// device was running.
+function buildStepTrace(events, prefix, color, start, now, yaxis) {
+  // Events arrive newest-first; we want oldest-first for this device.
+  const devEvents = (events || [])
+    .filter(e => e.event_type.startsWith(prefix))
+    .slice()
+    .reverse();
+
+  const x = [], y = [], text = [];
+  // State before the first event in-window is the opposite of that event;
+  // if there are no events, assume OFF for the whole window.
+  let state = devEvents.length ? (devEvents[0].event_type.endsWith('_on') ? 0 : 1) : 0;
+
+  x.push(start); y.push(state); text.push('');
+  for (const e of devEvents) {
+    state = e.event_type.endsWith('_on') ? 1 : 0;
     x.push(e.timestamp);
-    y.push(yVal);
-    const on = e.event_type.endsWith('_on');
-    text.push(`${on ? '▶ ON' : '■ OFF'} — ${e.reason || ''}`);
-    marker.push(on ? 1 : 0);
+    y.push(state);
+    text.push(`${state ? 'ON' : 'OFF'}${e.is_override ? ' (manual)' : ''} — ${e.reason || ''}`);
   }
+  // Extend the current state to "now".
+  x.push(now); y.push(state); text.push('');
+
   return {
-    x, y, text,
-    mode: 'markers+lines',
+    x, y, text, yaxis,
     type: 'scatter',
-    marker: {
-      size: 8,
-      color: marker.map(m => m ? color : '#ef4444'),
-      symbol: marker.map(m => m ? 'circle' : 'square'),
-    },
+    mode: 'lines',
     line: { color, width: 2, shape: 'hv' },
+    fill: 'tozeroy',
+    fillcolor: color + '33',
     hoverinfo: 'text+x',
     name: prefix,
   };
@@ -623,33 +711,103 @@ function emptyTrace() {
 }
 
 // ── Override controls ──────────────────────────────────────────────────
+// Optimistically paint a device badge so feedback is instant, then refresh
+// from the server to confirm.
+function paintDevice(prefix, on, overridden) {
+  const b = document.getElementById(`${prefix}StateBadge`);
+  if (on != null) {
+    b.textContent = on ? 'ON' : 'OFF';
+    b.className   = `badge ${on ? 'badge-on' : 'badge-off'}`;
+  }
+  document.getElementById(`${prefix}OverrideBadge`).style.display = overridden ? '' : 'none';
+}
+
 async function setVentOverride(state) {
+  paintDevice('vent', state === 'on', true);          // instant feedback
   try {
     await api(`/api/controls/vent/${state}`, 'POST');
     toast(`Vent forced ${state.toUpperCase()}`);
-    pollSummary();
   } catch (e) { toast(e.message, true); }
+  pollSummary();
+  refreshCharts();
 }
 async function clearVentOverride() {
+  paintDevice('vent', null, false);
   try {
     await api('/api/controls/vent', 'DELETE');
     toast('Vent returned to Auto');
-    pollSummary();
   } catch (e) { toast(e.message, true); }
+  pollSummary();
+  refreshCharts();
 }
 async function setDehumOverride(state) {
+  paintDevice('dehum', state === 'on', true);
   try {
     await api(`/api/controls/dehum/${state}`, 'POST');
     toast(`Dehumidifier forced ${state.toUpperCase()}`);
-    pollSummary();
   } catch (e) { toast(e.message, true); }
+  pollSummary();
+  refreshCharts();
 }
 async function clearDehumOverride() {
+  paintDevice('dehum', null, false);
   try {
     await api('/api/controls/dehum', 'DELETE');
     toast('Dehumidifier returned to Auto');
-    pollSummary();
   } catch (e) { toast(e.message, true); }
+  pollSummary();
+  refreshCharts();
+}
+
+// ── Auto-mode targets (temperature & humidity) ──────────────────────────
+const _patchTimers = {};
+
+// Keep a slider + number input in sync and PATCH the config (debounced).
+function bindTarget(rangeId, numId, field, decimals) {
+  const range = document.getElementById(rangeId);
+  const num   = document.getElementById(numId);
+
+  const clamp = v => Math.min(Number(range.max), Math.max(Number(range.min), v));
+
+  const sync = (value, fromInput) => {
+    const v = clamp(Number(value));
+    if (Number.isNaN(v)) return;
+    range.value = v;
+    // Don't fight the user while they're mid-typing in the number box.
+    if (fromInput !== 'num') num.value = v.toFixed(decimals);
+    schedulePatch(field, v);
+  };
+
+  range.addEventListener('input', () => sync(range.value, 'range'));
+  num.addEventListener('input',   () => sync(num.value,   'num'));
+  // Normalise the displayed number once the user leaves the field.
+  num.addEventListener('change',  () => { num.value = clamp(Number(num.value)).toFixed(decimals); });
+}
+
+function schedulePatch(field, value) {
+  clearTimeout(_patchTimers[field]);
+  _patchTimers[field] = setTimeout(async () => {
+    try {
+      await api('/api/controls/config', 'PATCH', { [field]: value });
+      toast(`Target updated: ${field.replace(/_/g, ' ')} = ${value}`);
+    } catch (e) { toast(e.message, true); }
+  }, 500);
+}
+
+async function loadTargets() {
+  try {
+    const cfg = await api('/api/controls/config');
+    setTargetValue('targetTempRange', 'targetTempNum', cfg.ideal_temperature_f, 1);
+    setTargetValue('targetHumRange',  'targetHumNum',  cfg.ideal_humidity,      0);
+  } catch (e) {
+    console.warn('Could not load targets:', e);
+  }
+}
+
+function setTargetValue(rangeId, numId, value, decimals) {
+  if (value == null) return;
+  document.getElementById(rangeId).value = value;
+  document.getElementById(numId).value   = Number(value).toFixed(decimals);
 }
 
 // ── Add sensor ─────────────────────────────────────────────────────────
@@ -667,6 +825,9 @@ async function registerSensor() {
 }
 
 // ── Bootstrap ──────────────────────────────────────────────────────────
+bindTarget('targetTempRange', 'targetTempNum', 'ideal_temperature_f', 1);
+bindTarget('targetHumRange',  'targetHumNum',  'ideal_humidity',      0);
+loadTargets();
 pollSummary();
 refreshCharts();
 

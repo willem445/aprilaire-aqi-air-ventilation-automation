@@ -15,8 +15,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+
+from webapp.database import CycleEvent, SessionLocal, SystemState
 
 router = APIRouter(prefix="/api/controls", tags=["controls"])
 
@@ -26,6 +30,52 @@ def _get_service(request: Request):
     if svc is None or svc.state_machine is None:
         raise HTTPException(status_code=503, detail="Automation service not running")
     return svc
+
+
+def _record_override(
+    device: str,
+    *,
+    state: Optional[bool],
+    override: Optional[bool],
+    reason: str,
+) -> None:
+    """
+    Immediately reflect a manual override in the database so the dashboard
+    updates without waiting for the next automation cycle.
+
+    Updates the live ``SystemState`` row and, when the hardware state actually
+    changed, appends a ``CycleEvent`` so the runtime timeline stays accurate.
+    """
+    db = SessionLocal()
+    try:
+        ts = datetime.now(tz=timezone.utc)
+        row = db.query(SystemState).first()
+        if row is None:
+            row = SystemState(id=1)
+            db.add(row)
+
+        state_col = f"{device}_state"
+        override_col = f"{device}_override"
+        prev_state = getattr(row, state_col)
+
+        row.timestamp = ts
+        setattr(row, override_col, override)
+        if state is not None:
+            setattr(row, state_col, state)
+            if state != prev_state:
+                db.add(
+                    CycleEvent(
+                        timestamp=ts,
+                        event_type=f"{device}_{'on' if state else 'off'}",
+                        reason=reason,
+                        is_override=True,
+                    )
+                )
+        db.commit()
+    except Exception:  # noqa: BLE001 — best-effort UI freshness, never block the request
+        db.rollback()
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +115,7 @@ def vent_on(request: Request):
     svc = _get_service(request)
     svc.set_vent_override(True)
     svc.state_machine.controller.activate_vent()
+    _record_override("vent", state=True, override=True, reason="Manual override — forced ON")
     return {"vent_override": True, "vent_state": True}
 
 
@@ -74,6 +125,7 @@ def vent_off(request: Request):
     svc = _get_service(request)
     svc.set_vent_override(False)
     svc.state_machine.controller.deactivate_vent()
+    _record_override("vent", state=False, override=False, reason="Manual override — forced OFF")
     return {"vent_override": False, "vent_state": False}
 
 
@@ -82,6 +134,7 @@ def vent_auto(request: Request):
     """Clear vent override — return to automatic control."""
     svc = _get_service(request)
     svc.set_vent_override(None)
+    _record_override("vent", state=None, override=None, reason="Returned to auto")
     return {"vent_override": None}
 
 
@@ -96,6 +149,7 @@ def dehum_on(request: Request):
     svc = _get_service(request)
     svc.set_dehum_override(True)
     svc.state_machine.controller.activate_dehumidifier()
+    _record_override("dehum", state=True, override=True, reason="Manual override — forced ON")
     return {"dehum_override": True, "dehum_state": True}
 
 
@@ -105,6 +159,7 @@ def dehum_off(request: Request):
     svc = _get_service(request)
     svc.set_dehum_override(False)
     svc.state_machine.controller.deactivate_dehumidifier()
+    _record_override("dehum", state=False, override=False, reason="Manual override — forced OFF")
     return {"dehum_override": False, "dehum_state": False}
 
 
@@ -113,6 +168,7 @@ def dehum_auto(request: Request):
     """Clear dehumidifier override — return to automatic control."""
     svc = _get_service(request)
     svc.set_dehum_override(None)
+    _record_override("dehum", state=None, override=None, reason="Returned to auto")
     return {"dehum_override": None}
 
 
