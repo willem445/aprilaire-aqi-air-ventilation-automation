@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from webapp.automation.state_machine import VentDehumStateMachine
-from webapp.config import AutomationConfig
+from webapp.config import AutomationConfig, FALLBACK_INDOOR_SENSOR_ID
 from webapp.controllers.gpio_controller import GPIOController
 from webapp.controllers.vent_dehum_controller import VentDehumController
 from webapp.database import (
@@ -86,8 +86,9 @@ class AutomationService:
             controller=controller,
             registry=registry,
             outdoor_sensor_id=OUTDOOR_SENSOR_ID,
-            indoor_sensor_id=INDOOR_SENSOR_ID,
+            indoor_sensor_id=self.cfg.indoor_sensor_id,
             cfg=self.cfg,
+            fallback_indoor_sensor_id=FALLBACK_INDOOR_SENSOR_ID,
         )
 
         self._upsert_system_state({})
@@ -101,7 +102,7 @@ class AutomationService:
             self._run_cycle,
             trigger="interval",
             seconds=self.cfg.update_interval_s,
-            next_run_time=datetime.now(),  # run immediately at startup!
+            next_run_time=datetime.now() + timedelta(seconds=8),  # let BLE scanner hear Office Basement first
             id="automation_cycle",
             replace_existing=True,
             max_instances=1,
@@ -152,9 +153,13 @@ class AutomationService:
                 "dehum_state": bool(sm.controller.get_dehumidifier_state()),
                 "vent_override": sm.vent_override,
                 "dehum_override": sm.dehum_override,
+                "vent_override_remaining_s": sm.vent_override_remaining_s(),
+                "dehum_override_remaining_s": sm.dehum_override_remaining_s(),
                 "vent_reason": sm.last_vent_reason,
                 "dehum_reason": sm.last_dehum_reason,
                 "automation_mode": sm.automation_mode,
+                "indoor_source": sm.active_indoor_source,
+                "indoor_sensor_id": sm.cfg.indoor_sensor_id,
                 "avg_aqi": round(sm.avg_aqi, 1) if sm.avg_aqi is not None else None,
                 "avg_outdoor_temp_f": round(sm.avg_outdoor_temp_f, 1) if sm.avg_outdoor_temp_f is not None else None,
                 "avg_outdoor_humidity": round(sm.avg_outdoor_humidity, 1) if sm.avg_outdoor_humidity is not None else None,

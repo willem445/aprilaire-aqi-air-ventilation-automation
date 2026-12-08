@@ -58,14 +58,20 @@ def dehum_auto(request: Request):
 
 class ConfigPatch(BaseModel):
     aqi_threshold: Optional[int] = Field(None, ge=0, le=500)
+    emergency_aqi_threshold: Optional[int] = Field(None, ge=25, le=500)
     ideal_humidity: Optional[float] = Field(None, ge=0, le=100)
+    dehum_hysteresis_on: Optional[float] = Field(None, ge=0.5, le=15)
+    dehum_hysteresis_off: Optional[float] = Field(None, ge=0.5, le=15)
     ideal_temperature_f: Optional[float] = Field(None, ge=-40, le=150)
     max_outdoor_humidity: Optional[float] = Field(None, ge=0, le=100)
     min_outdoor_temp_f: Optional[float] = Field(None, ge=-40, le=150)
     max_outdoor_temp_f: Optional[float] = Field(None, ge=-40, le=150)
+    min_dehum_change_interval_s: Optional[int] = Field(None, ge=60, le=3600)
+    override_timeout_s: Optional[int] = Field(None, ge=0, le=86400)
     limited_on_s: Optional[int] = Field(None, ge=60)
     limited_off_s: Optional[int] = Field(None, ge=60)
     quick_vent_s: Optional[int] = Field(None, ge=60)
+    indoor_sensor_id: Optional[str] = None
 
 
 @router.get("/config", response_model=Dict[str, Any])
@@ -74,15 +80,21 @@ def get_config(request: Request):
     cfg = svc.cfg
     return {
         "aqi_threshold": cfg.aqi_threshold,
+        "emergency_aqi_threshold": cfg.emergency_aqi_threshold,
         "ideal_humidity": cfg.ideal_humidity,
+        "dehum_hysteresis_on": cfg.dehum_hysteresis_on,
+        "dehum_hysteresis_off": cfg.dehum_hysteresis_off,
         "ideal_temperature_f": cfg.ideal_temperature_f,
         "max_outdoor_humidity": cfg.max_outdoor_humidity,
         "min_outdoor_temp_f": cfg.min_outdoor_temp_f,
         "max_outdoor_temp_f": cfg.max_outdoor_temp_f,
+        "min_dehum_change_interval_s": cfg.min_dehum_change_interval_s,
+        "override_timeout_s": cfg.override_timeout_s,
         "limited_on_s": cfg.limited_on_s,
         "limited_off_s": cfg.limited_off_s,
         "quick_vent_s": cfg.quick_vent_s,
         "update_interval_s": cfg.update_interval_s,
+        "indoor_sensor_id": cfg.indoor_sensor_id,
     }
 
 
@@ -90,8 +102,12 @@ def get_config(request: Request):
 def patch_config(body: ConfigPatch, request: Request):
     svc = _get_service(request)
     cfg = svc.cfg
-    for field_name, value in body.model_dump(exclude_none=True).items():
+    data = body.model_dump(exclude_none=True)
+    new_indoor = data.pop("indoor_sensor_id", None)
+    for field_name, value in data.items():
         setattr(cfg, field_name, value)
     svc.state_machine.cfg = cfg
+    if new_indoor:
+        svc.state_machine.set_indoor_sensor(new_indoor)
     svc.notify_state_changed()
     return get_config(request)

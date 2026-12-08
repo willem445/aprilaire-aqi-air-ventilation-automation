@@ -395,6 +395,7 @@
       </div>
     </div>
     <div class="header-pills">
+      <span class="pill" id="sourcePill" title="Primary indoor climate reference sensor">Ref: —</span>
       <span class="pill info" id="modePill">Mode: —</span>
       <span class="pill" id="mqttPill">HA MQTT: —</span>
       <button class="btn btn-xs" onclick="refreshAll()">Refresh</button>
@@ -454,11 +455,11 @@
           <div class="metric-val num"><span id="mOutHum">—</span><span class="metric-unit">%</span></div>
         </div>
         <div class="metric">
-          <div class="metric-label">Duct Indoor</div>
+          <div class="metric-label" id="mInTempLbl">Indoor Temp</div>
           <div class="metric-val num"><span id="mInTemp">—</span><span class="metric-unit">°F</span></div>
         </div>
         <div class="metric">
-          <div class="metric-label">Duct RH</div>
+          <div class="metric-label" id="mInHumLbl">Indoor RH</div>
           <div class="metric-val num"><span id="mInHum">—</span><span class="metric-unit">%</span></div>
         </div>
       </div>
@@ -655,10 +656,15 @@ function applySystem(sys) {
   const ts = sys.timestamp ? new Date(sys.timestamp) : new Date();
   document.getElementById('lastUpdated').textContent = `Updated ${ts.toLocaleTimeString()}`;
 
+  const src = sys.indoor_source || '—';
+  const sp = document.getElementById('sourcePill');
+  sp.textContent = `Ref: ${src}`;
+  sp.className = src.includes('fallback') ? 'pill warn' : 'pill';
+
   const mode = (sys.automation_mode || 'auto').replace(/_/g, ' ').toUpperCase();
   const mp = document.getElementById('modePill');
   mp.textContent = `Mode: ${mode}`;
-  mp.className = mode.includes('BLOCK') ? 'pill warn' : 'pill info';
+  mp.className = (mode.includes('BLOCK') || mode.includes('EMERGENCY')) ? 'pill warn' : 'pill info';
 
   const mq = document.getElementById('mqttPill');
   if (!sys.mqtt_configured) {
@@ -692,6 +698,8 @@ function applySystem(sys) {
   document.getElementById('mAqi').textContent = fmt(sys.avg_aqi, 0);
   document.getElementById('mOutTemp').textContent = fmt(sys.avg_outdoor_temp_f, 1);
   document.getElementById('mOutHum').textContent = fmt(sys.avg_outdoor_humidity, 0);
+  document.getElementById('mInTempLbl').textContent = sys.indoor_source ? `${sys.indoor_source} Temp` : 'Indoor Temp';
+  document.getElementById('mInHumLbl').textContent = sys.indoor_source ? `${sys.indoor_source} RH` : 'Indoor RH';
   document.getElementById('mInTemp').textContent = fmt(sys.indoor_temp_f, 1);
   document.getElementById('mInHum').textContent = fmt(sys.indoor_humidity, 0);
 
