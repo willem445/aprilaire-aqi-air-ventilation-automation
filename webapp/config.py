@@ -37,6 +37,8 @@ DHT11_GPIO_PIN: int = int(os.environ.get("DHT11_PIN", "4"))
 # Sensor endpoints
 # ---------------------------------------------------------------------------
 PURPLEAIR_BASE_URL: str = os.environ.get("PURPLEAIR_URL", "http://192.168.4.4")
+# PurpleAir Flex internal BME680 reads ~7-8F warm due to self-heating
+PURPLEAIR_TEMP_OFFSET_F: float = float(os.environ.get("PURPLEAIR_TEMP_OFFSET_F", "-7.0"))
 
 # ---------------------------------------------------------------------------
 # Home Assistant MQTT bridge

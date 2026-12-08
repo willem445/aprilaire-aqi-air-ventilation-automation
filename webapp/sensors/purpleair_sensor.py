@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from webapp.config import PURPLEAIR_TEMP_OFFSET_F
 from .base import BaseSensor, SensorReading
 
 logger = logging.getLogger("vent_automation")
@@ -93,7 +94,7 @@ class PurpleAirSensor(BaseSensor):
         values: Dict[str, float] = {
             "pm25_aqi": float(self._raw_data.get("pm2.5_aqi", 0)),
             "pm25_aqi_b": float(self._raw_data.get("pm2.5_aqi_b", 0)),
-            "temperature_f": float(self._raw_data.get("current_temp_f", 0)),
+            "temperature_f": round(float(self._raw_data.get("current_temp_f_680", self._raw_data.get("current_temp_f", 0))) + PURPLEAIR_TEMP_OFFSET_F, 1),
             "humidity": float(self._raw_data.get("current_humidity", 0)),
             "dewpoint_f": float(self._raw_data.get("current_dewpoint_f", 0)),
             "pressure": float(self._raw_data.get("pressure", 0)),
