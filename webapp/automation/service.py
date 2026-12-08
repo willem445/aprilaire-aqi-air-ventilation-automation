@@ -65,7 +65,7 @@ class AutomationService:
         outdoor = PurpleAirSensor(sensor_id=OUTDOOR_SENSOR_ID, name="Outdoor PurpleAir")
         indoor = DHT11Sensor(
             sensor_id=INDOOR_SENSOR_ID,
-            name="Indoor DHT11",
+            name="Boiler Room",
             gpio_pin=self.cfg.__dict__.get("dht11_gpio_pin", 4),
         )
         registry.register(outdoor)
@@ -336,7 +336,7 @@ class AutomationService:
         try:
             registry = SensorRegistry.instance()
             for sensor in registry:
-                if sensor.sensor_id not in (OUTDOOR_SENSOR_ID, INDOOR_SENSOR_ID):
+                if sensor.sensor_id != OUTDOOR_SENSOR_ID:
                     try:
                         sensor.read()
                     except Exception:  # noqa: BLE001

@@ -30,6 +30,7 @@ from webapp.config import (
     MQTT_USER,
 )
 from webapp.database import CycleEvent, ManagedSwitchBot, SessionLocal, SystemState
+from webapp.sensors.registry import SensorRegistry
 from webapp.sensors.switchbot_ble import SwitchBotCacheEntry, normalize_mac
 
 logger = logging.getLogger("vent_automation")
@@ -43,6 +44,9 @@ class MQTTBridge:
     def __init__(self, automation_service: Any) -> None:
         self._svc = automation_service
         self._host = MQTT_HOST.strip()
+        self._last_boiler_temp_f: Optional[float] = None
+        self._last_boiler_humidity: Optional[float] = None
+        self._last_boiler_ts: float = 0.0
         self._port = MQTT_PORT
         self._user = MQTT_USER.strip()
         self._password = MQTT_PASSWORD
@@ -397,10 +401,10 @@ class MQTTBridge:
             (
                 f"{d}/sensor/{DEVICE_ID}_indoor_temp/config",
                 {
-                    "name": "Vent Pi Indoor Temperature",
+                    "name": "Boiler Room Temperature",
                     "unique_id": f"{DEVICE_ID}_indoor_temp",
                     "state_topic": state_topic,
-                    "value_template": "{{ value_json.indoor_temp_f if value_json.indoor_temp_f is not none else '' }}",
+                    "value_template": "{{ value_json.boiler_room_temp_f if value_json.boiler_room_temp_f is not none else '' }}",
                     "device_class": "temperature",
                     "unit_of_measurement": "°F",
                     "state_class": "measurement",
@@ -411,10 +415,10 @@ class MQTTBridge:
             (
                 f"{d}/sensor/{DEVICE_ID}_indoor_humidity/config",
                 {
-                    "name": "Vent Pi Indoor Humidity",
+                    "name": "Boiler Room Humidity",
                     "unique_id": f"{DEVICE_ID}_indoor_humidity",
                     "state_topic": state_topic,
-                    "value_template": "{{ value_json.indoor_humidity if value_json.indoor_humidity is not none else '' }}",
+                    "value_template": "{{ value_json.boiler_room_humidity if value_json.boiler_room_humidity is not none else '' }}",
                     "device_class": "humidity",
                     "unit_of_measurement": "%",
                     "state_class": "measurement",
@@ -475,6 +479,26 @@ class MQTTBridge:
                 return "Force OFF"
             return "Auto"
 
+        boiler_temp_f: Optional[float] = None
+        boiler_humidity: Optional[float] = None
+        dht = SensorRegistry.instance().get("indoor_dht11")
+        dht_reading = dht.last_reading if dht else None
+        now = time.time()
+        if dht_reading and dht_reading.is_valid:
+            t = dht_reading.values.get("temperature_f")
+            h = dht_reading.values.get("humidity")
+            if t is not None:
+                boiler_temp_f = round(float(t), 1)
+                self._last_boiler_temp_f = boiler_temp_f
+            if h is not None:
+                boiler_humidity = round(float(h), 1)
+                self._last_boiler_humidity = boiler_humidity
+            if t is not None or h is not None:
+                self._last_boiler_ts = now
+        elif (now - self._last_boiler_ts) <= 300.0:
+            boiler_temp_f = self._last_boiler_temp_f
+            boiler_humidity = self._last_boiler_humidity
+
         payload = {
             "vent_state": bool(ctrl.get_vent_state()),
             "dehum_state": bool(ctrl.get_dehumidifier_state()),
@@ -483,6 +507,8 @@ class MQTTBridge:
             "automation_mode": sm.automation_mode,
             "indoor_temp_f": round(sm.indoor_temp_f, 1) if sm.indoor_temp_f else None,
             "indoor_humidity": round(sm.indoor_humidity, 1) if sm.indoor_humidity else None,
+            "boiler_room_temp_f": boiler_temp_f,
+            "boiler_room_humidity": boiler_humidity,
             "ideal_temperature_f": cfg.ideal_temperature_f,
             "ideal_humidity": cfg.ideal_humidity,
         }
