@@ -39,6 +39,23 @@ DHT11_GPIO_PIN: int = int(os.environ.get("DHT11_PIN", "4"))
 PURPLEAIR_BASE_URL: str = os.environ.get("PURPLEAIR_URL", "http://192.168.4.4")
 
 # ---------------------------------------------------------------------------
+# Home Assistant MQTT bridge
+# ---------------------------------------------------------------------------
+MQTT_HOST: str = os.environ.get("MQTT_HOST", "")
+MQTT_PORT: int = int(os.environ.get("MQTT_PORT", "1883"))
+MQTT_USER: str = os.environ.get("MQTT_USER", "")
+MQTT_PASSWORD: str = os.environ.get("MQTT_PASSWORD", "")
+MQTT_TOPIC_PREFIX: str = os.environ.get("MQTT_TOPIC_PREFIX", "ventpi")
+MQTT_DISCOVERY_PREFIX: str = os.environ.get("MQTT_DISCOVERY_PREFIX", "homeassistant")
+
+# ---------------------------------------------------------------------------
+# Bluetooth SwitchBot BLE scanner
+# ---------------------------------------------------------------------------
+SWITCHBOT_STALE_SECONDS: int = int(os.environ.get("SWITCHBOT_STALE_SECONDS", "600"))
+SWITCHBOT_SCAN_ON_S: float = float(os.environ.get("SWITCHBOT_SCAN_ON_S", "10"))
+SWITCHBOT_SCAN_OFF_S: float = float(os.environ.get("SWITCHBOT_SCAN_OFF_S", "20"))
+
+# ---------------------------------------------------------------------------
 # Automation thresholds  (all editable at runtime via the API)
 # ---------------------------------------------------------------------------
 

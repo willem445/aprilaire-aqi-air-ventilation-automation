@@ -3,454 +3,633 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vent Automation Dashboard</title>
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" crossorigin="anonymous"></script>
+  <title>Vent Controller</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js" crossorigin="anonymous"></script>
   <style>
-    /* ---- Reset & base ---- */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
     :root {
-      --bg: #0f1117;
-      --surface: #1a1d27;
-      --surface2: #22263a;
-      --border: #2e3250;
-      --accent: #4f8ef7;
-      --accent2: #34d399;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-      --text: #e2e8f0;
-      --text-muted: #94a3b8;
-      --radius: 10px;
-      --shadow: 0 2px 12px rgba(0,0,0,0.4);
+      --bg: #0c0d0e;
+      --panel: #141618;
+      --panel-2: #1b1e21;
+      --border: #262a2f;
+      --border-hi: #353b42;
+      --text: #eceff2;
+      --muted: #8b949e;
+      --dim: #636c76;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, 0.13);
+      --sky: #38bdf8;
+      --sky-bg: rgba(56, 189, 248, 0.13);
+      --amber: #eab308;
+      --amber-bg: rgba(234, 179, 8, 0.14);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.13);
+      --radius: 8px;
     }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      min-height: 100vh;
-      padding: 0;
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
     }
 
-    /* ---- Layout ---- */
+    .num { font-variant-numeric: tabular-nums; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    /* ---- Top bar ---- */
     header {
-      background: var(--surface);
+      background: var(--panel);
       border-bottom: 1px solid var(--border);
-      padding: 14px 24px;
+      padding: 12px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .header-inner {
+      max-width: 1320px;
+      margin: 0 auto;
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 12px;
+      flex-wrap: wrap;
     }
-    header h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: 0.02em; }
-    header .subtitle { font-size: 0.8rem; color: var(--text-muted); }
-    .status-dot {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: var(--danger); flex-shrink: 0;
-      transition: background 0.4s;
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--red); flex-shrink: 0;
     }
-    .status-dot.live { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+    .dot.ok { background: var(--green); }
+    .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+    .brand-meta { font-size: 12px; color: var(--muted); }
+    .header-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-    main { padding: 20px; max-width: 1400px; margin: 0 auto; }
-
-    /* ---- Grid ---- */
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-
-    /* ---- Card ---- */
-    .card {
-      background: var(--surface);
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px;
       border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      box-shadow: var(--shadow);
+      background: var(--panel-2);
+      color: var(--muted);
     }
-    .card-title {
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-muted);
-      margin-bottom: 12px;
+    .pill.ok { color: var(--green); border-color: rgba(34,197,94,0.35); background: var(--green-bg); }
+    .pill.warn { color: var(--amber); border-color: rgba(234,179,8,0.35); background: var(--amber-bg); }
+    .pill.info { color: var(--sky); border-color: rgba(56,189,248,0.35); background: var(--sky-bg); }
+
+    /* ---- Main container ---- */
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 20px 40px;
       display: flex;
-      align-items: center;
-      gap: 6px;
+      flex-direction: column;
+      gap: 16px;
     }
-    .card-title svg { width: 14px; height: 14px; opacity: 0.7; }
 
-    /* ---- Stat tiles ---- */
-    .stat { text-align: center; }
-    .stat-value { font-size: 2.2rem; font-weight: 700; line-height: 1.1; }
-    .stat-unit { font-size: 0.85rem; color: var(--text-muted); margin-top: 2px; }
-    .stat-label { font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; }
-
-    /* ---- Device cards ---- */
-    .device-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-    .device-name { font-weight: 600; font-size: 0.95rem; }
-    .device-sub  { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
-    .badge {
-      font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
-      padding: 3px 9px; border-radius: 20px;
-      letter-spacing: 0.05em;
-    }
-    .badge-on  { background: rgba(52,211,153,0.2); color: var(--accent2); border: 1px solid rgba(52,211,153,0.4); }
-    .badge-off { background: rgba(148,163,184,0.1); color: var(--text-muted); border: 1px solid rgba(148,163,184,0.2); }
-    .badge-override { background: rgba(245,158,11,0.2); color: var(--warn); border: 1px solid rgba(245,158,11,0.4); }
-    .badge-mode { background: rgba(79,142,247,0.15); color: var(--accent); border: 1px solid rgba(79,142,247,0.3); }
-
-    /* ---- Buttons ---- */
-    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn {
-      padding: 7px 14px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s, transform 0.1s;
-      background: var(--surface2);
-      color: var(--text);
-    }
-    .btn:hover  { filter: brightness(1.2); }
-    .btn:active { transform: scale(0.97); }
-    .btn-on     { border-color: rgba(52,211,153,0.5); color: var(--accent2); }
-    .btn-off    { border-color: rgba(239,68,68,0.5);  color: var(--danger); }
-    .btn-auto   { border-color: rgba(79,142,247,0.5); color: var(--accent); }
-    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-
-    /* ---- Mode indicator ---- */
-    .mode-bar {
-      display: flex; align-items: center; gap: 10px;
-      background: var(--surface2); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 10px 16px;
-    }
-    .mode-label { font-size: 0.75rem; color: var(--text-muted); }
-    .mode-value { font-weight: 700; font-size: 0.9rem; color: var(--accent); }
-
-    /* ---- Sensor cards ---- */
-    .sensor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
-    .sensor-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
-    .sensor-title { font-size: 0.85rem; font-weight: 600; margin-bottom: 10px; }
-    .sensor-type  { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
-    .field-row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
-    .field-row:last-child { border-bottom: none; }
-    .field-name  { font-size: 0.78rem; color: var(--text-muted); }
-    .field-value { font-size: 0.95rem; font-weight: 600; }
-    .field-unit  { font-size: 0.72rem; color: var(--text-muted); margin-left: 3px; }
-
-    /* ---- Plotly chart containers ---- */
-    .chart-wrap {
-      background: var(--surface);
+    .panel {
+      background: var(--panel);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 16px;
-      margin-bottom: 16px;
     }
-    .chart-title { font-size: 0.8rem; font-weight: 600; margin-bottom: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.07em; }
-    .chart-div   { width: 100%; height: 260px; }
 
-    /* ---- Add sensor form ---- */
-    .form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
-    .form-field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; }
-    .form-field label { font-size: 0.72rem; color: var(--text-muted); }
-    .form-field input {
-      background: var(--surface2); border: 1px solid var(--border);
-      color: var(--text); padding: 7px 10px; border-radius: 6px; font-size: 0.85rem;
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
     }
-    .form-field input:focus { outline: none; border-color: var(--accent); }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .panel-sub { font-size: 12px; color: var(--muted); }
 
-    /* ---- Target sliders ---- */
-    .target-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    .target { display: flex; flex-direction: column; gap: 10px; }
-    .target-head { display: flex; align-items: baseline; justify-content: space-between; }
-    .target-name { font-size: 0.9rem; font-weight: 600; }
-    .target-num {
-      display: flex; align-items: center; gap: 4px;
+    /* ---- Controls row ---- */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
     }
-    .target-num input {
-      width: 64px; text-align: right;
-      background: var(--surface2); border: 1px solid var(--border);
-      color: var(--text); padding: 6px 8px; border-radius: 6px; font-size: 0.95rem; font-weight: 700;
+    .ctrl-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
-    .target-num input:focus { outline: none; border-color: var(--accent); }
-    .target-num .unit { font-size: 0.8rem; color: var(--text-muted); }
-    input[type=range] {
-      -webkit-appearance: none; appearance: none;
-      width: 100%; height: 6px; border-radius: 3px;
-      background: var(--surface2); border: 1px solid var(--border);
-      outline: none; cursor: pointer;
+    .ctrl-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
     }
-    input[type=range]::-webkit-slider-thumb {
-      -webkit-appearance: none; appearance: none;
-      width: 18px; height: 18px; border-radius: 50%;
-      background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
-    }
-    input[type=range]::-moz-range-thumb {
-      width: 18px; height: 18px; border-radius: 50%;
-      background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
-    }
-    .target-scale { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--text-muted); }
+    .ctrl-name { font-size: 15px; font-weight: 600; }
+    .ctrl-reason { font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 17px; }
 
-    /* ---- Toast ---- */
+    .state-tag {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+      padding: 4px 10px; border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .state-tag.on {
+      color: var(--green);
+      background: var(--green-bg);
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+
+    /* Segmented control */
+    .seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .seg button {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 8px;
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
+    }
+    .seg button:hover { color: var(--text); background: var(--panel-2); }
+    .seg button.active-auto {
+      background: var(--sky-bg);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: var(--sky);
+    }
+    .seg button.active-on {
+      background: var(--green-bg);
+      border-color: rgba(34, 197, 94, 0.4);
+      color: var(--green);
+    }
+    .seg button.active-off {
+      background: var(--red-bg);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: var(--red);
+    }
+
+    /* ---- Conditions + Targets strip ---- */
+    .strip {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 14px;
+    }
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+    .metric-label { font-size: 11px; color: var(--muted); }
+    .metric-val { font-size: 20px; font-weight: 600; margin-top: 2px; letter-spacing: -0.02em; }
+    .metric-unit { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+
+    .targets-box {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      align-items: center;
+    }
+    .target-ctrl { display: flex; flex-direction: column; gap: 6px; }
+    .target-row { display: flex; justify-content: space-between; align-items: baseline; }
+    .target-row label { font-size: 12px; color: var(--muted); }
+    .target-readout { font-size: 14px; font-weight: 600; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--sky);
+      cursor: pointer;
+    }
+
+    /* ---- Charts ---- */
+    .range-pills {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .range-pills button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .range-pills button:hover { color: var(--text); }
+    .range-pills button.active {
+      background: var(--panel-2);
+      color: var(--text);
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .chart-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .chart-card.full { grid-column: 1 / -1; }
+    .chart-box { position: relative; height: 220px; width: 100%; }
+    .chart-box.timeline { height: 115px; }
+
+    /* ---- Rooms & SwitchBot Table ---- */
+    .rooms-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .room-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .room-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .room-name { font-size: 13px; font-weight: 600; }
+    .room-tag { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.04em; }
+    .room-nums {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+    .room-temp { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+    .room-hum { font-size: 15px; font-weight: 500; color: var(--muted); }
+    .room-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--dim);
+      border-top: 1px solid var(--border);
+      padding-top: 7px;
+      flex-wrap: wrap;
+    }
+
+    /* ---- Buttons & Inputs ---- */
+    .btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--border-hi); background: #22262b; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-xs { padding: 2px 7px; font-size: 11px; }
+    .btn-green { color: var(--green); border-color: rgba(34,197,94,0.35); }
+    .btn-red { color: var(--red); border-color: rgba(239,68,68,0.35); }
+    .btn-sky { color: var(--sky); border-color: rgba(56,189,248,0.4); background: var(--sky-bg); }
+
+    .sb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .sb-table th {
+      text-align: left; font-size: 11px; font-weight: 600; color: var(--muted);
+      padding: 6px 8px; border-bottom: 1px solid var(--border);
+    }
+    .sb-table td {
+      padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle;
+    }
+    .sb-table tr:last-child td { border-bottom: none; }
+    .sb-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+    .inline-form {
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+    }
+    .inline-form input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 5px;
+      font-size: 13px;
+    }
+    .inline-form input:focus { outline: none; border-color: var(--sky); }
+
+    .nearby-box {
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .nearby-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 12px; font-size: 12px;
+    }
+
     #toast {
-      position: fixed; bottom: 20px; right: 20px;
-      background: var(--surface2); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 10px 18px;
-      font-size: 0.82rem; opacity: 0; transition: opacity 0.3s;
-      pointer-events: none; z-index: 9999; max-width: 300px;
+      position: fixed; bottom: 18px; right: 18px;
+      background: var(--panel-2); border: 1px solid var(--border-hi);
+      color: var(--text); padding: 9px 14px; border-radius: 6px;
+      font-size: 12px; opacity: 0; pointer-events: none;
+      transition: opacity 0.2s; z-index: 50;
     }
     #toast.show { opacity: 1; }
+    #toast.err { border-color: var(--red); color: #fca5a5; }
 
-    /* ---- Section spacing ---- */
-    section + section { margin-top: 20px; }
-    section > h2 {
-      font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em;
-      color: var(--text-muted); margin-bottom: 12px;
-      display: flex; align-items: center; gap: 8px;
+    @media (max-width: 960px) {
+      .controls-grid, .strip, .charts-grid { grid-template-columns: 1fr; }
+      .metrics-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-    section > h2::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-
-    /* ---- Responsive ---- */
     @media (max-width: 600px) {
-      .stat-value { font-size: 1.6rem; }
-      .btn-group  { justify-content: center; }
+      .metrics-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .targets-box { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
 
 <header>
-  <div class="status-dot" id="statusDot"></div>
-  <div>
-    <h1>Vent Automation Dashboard</h1>
-    <div class="subtitle" id="lastUpdated">Connecting…</div>
+  <div class="header-inner">
+    <div class="brand">
+      <span class="dot" id="connDot"></span>
+      <div>
+        <h1>Vent Controller</h1>
+        <div class="brand-meta" id="lastUpdated">Connecting…</div>
+      </div>
+    </div>
+    <div class="header-pills">
+      <span class="pill info" id="modePill">Mode: —</span>
+      <span class="pill" id="mqttPill">HA MQTT: —</span>
+      <button class="btn btn-xs" onclick="refreshAll()">Refresh</button>
+    </div>
   </div>
 </header>
 
 <main>
 
-  <!-- ── System Status ─────────────────────────────────────────────── -->
-  <section>
-    <h2>System Status</h2>
-    <div style="margin-bottom:12px;">
-      <div class="mode-bar">
-        <span class="mode-label">Automation mode:</span>
-        <span class="mode-value" id="automationMode">—</span>
+  <!-- 1. Primary Hardware Controls -->
+  <div class="controls-grid">
+    <div class="ctrl-card">
+      <div class="ctrl-top">
+        <div>
+          <div class="ctrl-name">Fresh Air Vent</div>
+          <div class="ctrl-reason" id="ventReason">—</div>
+        </div>
+        <span class="state-tag" id="ventTag">CLOSED</span>
+      </div>
+      <div class="seg" role="group" aria-label="Vent mode">
+        <button id="ventBtnAuto" onclick="setVent('auto')">Auto</button>
+        <button id="ventBtnOn"   onclick="setVent('on')">Force ON</button>
+        <button id="ventBtnOff"  onclick="setVent('off')">Force OFF</button>
       </div>
     </div>
-    <div class="grid-2">
 
-      <!-- Vent card -->
-      <div class="card">
-        <div class="card-title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 8v4l3 3"/></svg>
-          Fresh Air Vent
+    <div class="ctrl-card">
+      <div class="ctrl-top">
+        <div>
+          <div class="ctrl-name">Whole-Home Dehumidifier</div>
+          <div class="ctrl-reason" id="dehumReason">—</div>
         </div>
-        <div class="device-row">
-          <div>
-            <div class="device-name">Aprilaire Vent</div>
-            <div class="device-sub" id="ventReason">—</div>
+        <span class="state-tag" id="dehumTag">IDLE</span>
+      </div>
+      <div class="seg" role="group" aria-label="Dehumidifier mode">
+        <button id="dehumBtnAuto" onclick="setDehum('auto')">Auto</button>
+        <button id="dehumBtnOn"   onclick="setDehum('on')">Force ON</button>
+        <button id="dehumBtnOff"  onclick="setDehum('off')">Force OFF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Live Summary + Auto Targets -->
+  <div class="strip">
+    <div class="panel">
+      <div class="metrics-row">
+        <div class="metric">
+          <div class="metric-label">Outdoor AQI</div>
+          <div class="metric-val num" id="mAqi">—</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Outdoor Temp</div>
+          <div class="metric-val num"><span id="mOutTemp">—</span><span class="metric-unit">°F</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Outdoor RH</div>
+          <div class="metric-val num"><span id="mOutHum">—</span><span class="metric-unit">%</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Duct Indoor</div>
+          <div class="metric-val num"><span id="mInTemp">—</span><span class="metric-unit">°F</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Duct RH</div>
+          <div class="metric-val num"><span id="mInHum">—</span><span class="metric-unit">%</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="targets-box">
+        <div class="target-ctrl">
+          <div class="target-row">
+            <label for="targetTemp">Target Temp</label>
+            <span class="target-readout num" id="targetTempVal">72.0 °F</span>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <span class="badge badge-off" id="ventStateBadge">OFF</span>
-            <span class="badge badge-override" id="ventOverrideBadge" style="display:none;">OVERRIDE</span>
+          <input type="range" id="targetTemp" min="55" max="85" step="0.5" value="72" />
+        </div>
+        <div class="target-ctrl">
+          <div class="target-row">
+            <label for="targetHum">Target Humidity</label>
+            <span class="target-readout num" id="targetHumVal">35%</span>
           </div>
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-on"   onclick="setVentOverride('on')">Force ON</button>
-          <button class="btn btn-off"  onclick="setVentOverride('off')">Force OFF</button>
-          <button class="btn btn-auto" onclick="clearVentOverride()">Auto</button>
-        </div>
-      </div>
-
-      <!-- Dehumidifier card -->
-      <div class="card">
-        <div class="card-title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l.01 20"/><path d="M6 8s2 2 6 2 6-2 6-2"/><path d="M4 14s2 3 8 3 8-3 8-3"/></svg>
-          Dehumidifier
-        </div>
-        <div class="device-row">
-          <div>
-            <div class="device-name">Whole-home Dehumidifier</div>
-            <div class="device-sub" id="dehumReason">—</div>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <span class="badge badge-off" id="dehumStateBadge">OFF</span>
-            <span class="badge badge-override" id="dehumOverrideBadge" style="display:none;">OVERRIDE</span>
-          </div>
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-on"   onclick="setDehumOverride('on')">Force ON</button>
-          <button class="btn btn-off"  onclick="setDehumOverride('off')">Force OFF</button>
-          <button class="btn btn-auto" onclick="clearDehumOverride()">Auto</button>
-        </div>
-      </div>
-
-    </div><!-- /grid-2 -->
-  </section>
-
-  <!-- ── Auto Mode Targets ─────────────────────────────────────────── -->
-  <section>
-    <h2>Auto Mode Targets</h2>
-    <div class="card">
-      <div class="card-title">Target conditions automation tries to reach</div>
-      <div class="target-grid">
-
-        <!-- Target temperature -->
-        <div class="target">
-          <div class="target-head">
-            <span class="target-name">Target Temperature</span>
-            <span class="target-num">
-              <input type="number" id="targetTempNum" min="55" max="85" step="0.5" />
-              <span class="unit">°F</span>
-            </span>
-          </div>
-          <input type="range" id="targetTempRange" min="55" max="85" step="0.5" />
-          <div class="target-scale"><span>55°F</span><span>70°F</span><span>85°F</span></div>
-        </div>
-
-        <!-- Target humidity -->
-        <div class="target">
-          <div class="target-head">
-            <span class="target-name">Target Humidity</span>
-            <span class="target-num">
-              <input type="number" id="targetHumNum" min="20" max="70" step="1" />
-              <span class="unit">%</span>
-            </span>
-          </div>
-          <input type="range" id="targetHumRange" min="20" max="70" step="1" />
-          <div class="target-scale"><span>20%</span><span>45%</span><span>70%</span></div>
-        </div>
-
-      </div>
-    </div>
-  </section>
-
-  <!-- ── Key Metrics ───────────────────────────────────────────────── -->
-  <section>
-    <h2>Key Metrics</h2>
-    <div class="grid-3">
-      <div class="card stat">
-        <div class="stat-value" id="metricAqi">—</div>
-        <div class="stat-unit">AQI (PM2.5)</div>
-        <div class="stat-label">Outdoor</div>
-      </div>
-      <div class="card stat">
-        <div class="stat-value" id="metricOutTemp">—</div>
-        <div class="stat-unit">°F</div>
-        <div class="stat-label">Outdoor Temp</div>
-      </div>
-      <div class="card stat">
-        <div class="stat-value" id="metricOutHum">—</div>
-        <div class="stat-unit">%</div>
-        <div class="stat-label">Outdoor Humidity</div>
-      </div>
-      <div class="card stat">
-        <div class="stat-value" id="metricInTemp">—</div>
-        <div class="stat-unit">°F</div>
-        <div class="stat-label">Indoor Temp</div>
-      </div>
-      <div class="card stat">
-        <div class="stat-value" id="metricInHum">—</div>
-        <div class="stat-unit">%</div>
-        <div class="stat-label">Indoor Humidity</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ── Sensor Readings ───────────────────────────────────────────── -->
-  <section>
-    <h2>All Sensors</h2>
-    <div class="sensor-grid" id="sensorGrid">
-      <div style="color:var(--text-muted);font-size:0.85rem;">Loading sensors…</div>
-    </div>
-  </section>
-
-  <!-- ── Cycle Timeline ────────────────────────────────────────────── -->
-  <section>
-    <h2>Cycle Timeline</h2>
-    <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;">
-      <label style="font-size:0.8rem;color:var(--text-muted);">Look-back:</label>
-      <select id="historyHours" onchange="refreshCharts()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;font-size:0.8rem;">
-        <option value="6">6 h</option>
-        <option value="24" selected>24 h</option>
-        <option value="48">48 h</option>
-        <option value="168">7 days</option>
-      </select>
-    </div>
-
-    <div class="chart-wrap">
-      <div class="chart-title">Vent &amp; Dehumidifier Run State</div>
-      <div class="chart-div" id="chartTimeline" style="height:320px;"></div>
-    </div>
-
-    <div class="chart-wrap">
-      <div class="chart-title">AQI History</div>
-      <div class="chart-div" id="chartAqi"></div>
-    </div>
-
-    <div class="chart-wrap">
-      <div class="chart-title">Temperature History</div>
-      <div class="chart-div" id="chartTemp"></div>
-    </div>
-
-    <div class="chart-wrap">
-      <div class="chart-title">Humidity History</div>
-      <div class="chart-div" id="chartHum"></div>
-    </div>
-  </section>
-
-  <!-- ── Add Sensor ────────────────────────────────────────────────── -->
-  <section>
-    <h2>Add Sensor</h2>
-    <div class="card">
-      <div class="card-title">Register a new HTTP-JSON sensor (PurpleAir-compatible)</div>
-      <div class="form-row">
-        <div class="form-field">
-          <label>Sensor ID</label>
-          <input id="newSensorId" placeholder="e.g. outdoor_east" />
-        </div>
-        <div class="form-field">
-          <label>Display Name</label>
-          <input id="newSensorName" placeholder="e.g. Outdoor East" />
-        </div>
-        <div class="form-field" style="flex:2;">
-          <label>Base URL</label>
-          <input id="newSensorUrl" placeholder="http://192.168.x.x" />
-        </div>
-        <div class="form-field" style="flex:0 0 auto;">
-          <label>&nbsp;</label>
-          <button class="btn btn-primary" onclick="registerSensor()">Register</button>
+          <input type="range" id="targetHum" min="20" max="70" step="1" value="35" />
         </div>
       </div>
     </div>
-  </section>
+  </div>
+
+  <!-- 3. Rooms & Live Sensors -->
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">Rooms &amp; Sensors</div>
+        <div class="panel-sub">Live readings from PurpleAir, duct DHT11, and Bluetooth SwitchBot meters</div>
+      </div>
+    </div>
+    <div class="rooms-grid" id="roomsGrid">
+      <div class="panel-sub">Loading sensors…</div>
+    </div>
+  </div>
+
+  <!-- 4. History Charts -->
+  <div class="panel" style="padding-bottom: 12px;">
+    <div class="panel-head" style="margin-bottom: 0;">
+      <div>
+        <div class="panel-title">History</div>
+        <div class="panel-sub" id="chartResolution">Loading history…</div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-xs" id="btnToggleOutdoor" onclick="toggleOutdoorTemp()">Temp: Indoor + Outdoor</button>
+        <div class="range-pills" id="rangePills">
+          <button data-h="6" onclick="setHours(6)">6h</button>
+          <button data-h="24" class="active" onclick="setHours(24)">24h</button>
+          <button data-h="48" onclick="setHours(48)">48h</button>
+          <button data-h="168" onclick="setHours(168)">7d</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card full">
+      <div class="panel-head">
+        <div class="panel-title">Vent &amp; Dehumidifier Run State</div>
+        <div class="panel-sub">Shaded bands indicate relay ON intervals (local time)</div>
+      </div>
+      <div class="chart-box timeline"><canvas id="chartTimeline"></canvas></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="panel-head">
+        <div class="panel-title">Temperature (°F)</div>
+        <div class="panel-sub" id="tempChartSub">All sensors</div>
+      </div>
+      <div class="chart-box"><canvas id="chartTemp"></canvas></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="panel-head">
+        <div class="panel-title">Humidity (%)</div>
+        <div class="panel-sub">Click legend items to isolate rooms</div>
+      </div>
+      <div class="chart-box"><canvas id="chartHum"></canvas></div>
+    </div>
+
+    <div class="chart-card full">
+      <div class="panel-head">
+        <div class="panel-title">Outdoor Air Quality (PM2.5 AQI &amp; µg/m³)</div>
+        <div class="panel-sub">PurpleAir Flex (vent lockout threshold: 50 AQI)</div>
+      </div>
+      <div class="chart-box" style="height: 190px;"><canvas id="chartAqi"></canvas></div>
+    </div>
+  </div>
+
+  <!-- 5. Bluetooth SwitchBot Forwarder Management -->
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">SwitchBot Bluetooth Forwarder (Home Assistant)</div>
+        <div class="panel-sub">Add, rename, toggle HA MQTT forwarding, or remove SwitchBot meters</div>
+      </div>
+      <button class="btn btn-sky" id="btnScanBle" onclick="scanNearby(true)">Scan Nearby (8s)</button>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table class="sb-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>MAC Address</th>
+            <th>Reading</th>
+            <th>Battery</th>
+            <th>Signal</th>
+            <th>Seen</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="sbTableBody">
+          <tr><td colspan="7" class="panel-sub">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="nearby-box" id="nearbyWrap" style="display:none;">
+      <div class="panel-sub" style="font-weight:600; color:var(--text);">Unregistered SwitchBots Heard Nearby</div>
+      <div id="nearbyList"></div>
+    </div>
+
+    <div class="inline-form">
+      <input id="sbMac" placeholder="MAC (e.g. EC:0F:00:86:4D:8F)" style="width:210px;" />
+      <input id="sbName" placeholder="Room name (e.g. Basement)" style="flex:1; min-width:180px;" />
+      <button class="btn btn-sky" onclick="addManualSwitchBot()">Add &amp; Forward to HA</button>
+    </div>
+  </div>
 
 </main>
 
 <div id="toast"></div>
 
-<!-- ── Plotly config ─────────────────────────────────────────────────── -->
 <script>
-const PLOTLY_LAYOUT_BASE = {
-  paper_bgcolor: 'transparent',
-  plot_bgcolor:  'transparent',
-  font:  { color: '#94a3b8', size: 11 },
-  xaxis: { gridcolor: '#2e3250', linecolor: '#2e3250', zerolinecolor: '#2e3250' },
-  yaxis: { gridcolor: '#2e3250', linecolor: '#2e3250', zerolinecolor: '#2e3250' },
-  margin: { t: 10, b: 50, l: 50, r: 20 },
-  legend: { bgcolor: 'transparent', font: { color: '#94a3b8' } },
-  hovermode: 'x unified',
-};
+const PALETTE = ['#38bdf8', '#22c55e', '#f59e0b', '#c084fc', '#fb7185', '#2dd4bf', '#94a3b8'];
 
-const PLOTLY_CONFIG = { displayModeBar: false, responsive: true };
+let currentHours = 24;
+let showOutdoorInTemp = true;
+let lastHistory = null;
+let lastEvents = null;
+let lastSystem = null;
+let charts = {};
+let targetTimers = {};
 
-// ── State ──────────────────────────────────────────────────────────────
-let chartsInitialized = false;
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
 
-// ── Utilities ──────────────────────────────────────────────────────────
-function toast(msg, isError = false) {
+function fmt(v, d = 1) {
+  return v != null && !Number.isNaN(Number(v)) ? Number(v).toFixed(d) : '—';
+}
+
+function fmtAge(sec) {
+  if (sec == null) return '—';
+  if (sec < 60) return `${Math.round(sec)}s ago`;
+  if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
+  return `${(sec / 3600).toFixed(1)}h ago`;
+}
+
+let toastTimer = null;
+function toast(msg, isErr = false) {
   const el = document.getElementById('toast');
   el.textContent = msg;
-  el.style.borderColor = isError ? '#ef4444' : '#4f8ef7';
-  el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 3200);
+  el.className = isErr ? 'show err' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2800);
 }
 
 async function api(path, method = 'GET', body = null) {
@@ -461,379 +640,645 @@ async function api(path, method = 'GET', body = null) {
   }
   const res = await fetch(path, opts);
   if (!res.ok) {
-    const txt = await res.text().catch(() => '');
-    throw new Error(`${method} ${path} → ${res.status}: ${txt}`);
+    const t = await res.text().catch(() => '');
+    throw new Error(`${res.status}: ${t}`);
   }
-  if (res.status === 204) return null;
-  return res.json();
+  return res.status === 204 ? null : res.json();
 }
 
-function fmt(v, decimals = 1) {
-  return v != null ? Number(v).toFixed(decimals) : '—';
+// ── System state rendering ─────────────────────────────────────────────
+function applySystem(sys) {
+  if (!sys) return;
+  lastSystem = sys;
+
+  document.getElementById('connDot').className = 'dot ok';
+  const ts = sys.timestamp ? new Date(sys.timestamp) : new Date();
+  document.getElementById('lastUpdated').textContent = `Updated ${ts.toLocaleTimeString()}`;
+
+  const mode = (sys.automation_mode || 'auto').replace(/_/g, ' ').toUpperCase();
+  const mp = document.getElementById('modePill');
+  mp.textContent = `Mode: ${mode}`;
+  mp.className = mode.includes('BLOCK') ? 'pill warn' : 'pill info';
+
+  const mq = document.getElementById('mqttPill');
+  if (!sys.mqtt_configured) {
+    mq.textContent = 'HA MQTT: Off';
+    mq.className = 'pill';
+  } else if (sys.mqtt_connected) {
+    mq.textContent = 'HA MQTT: Connected';
+    mq.className = 'pill ok';
+  } else {
+    mq.textContent = 'HA MQTT: Reconnecting';
+    mq.className = 'pill warn';
+  }
+
+  // Vent
+  const vOn = !!sys.vent_state;
+  const vt = document.getElementById('ventTag');
+  vt.textContent = vOn ? 'OPEN' : 'CLOSED';
+  vt.className = vOn ? 'state-tag on' : 'state-tag';
+  document.getElementById('ventReason').textContent = sys.vent_reason || '—';
+  paintSeg('vent', sys.vent_override);
+
+  // Dehumidifier
+  const dOn = !!sys.dehum_state;
+  const dt = document.getElementById('dehumTag');
+  dt.textContent = dOn ? 'RUNNING' : 'IDLE';
+  dt.className = dOn ? 'state-tag on' : 'state-tag';
+  document.getElementById('dehumReason').textContent = sys.dehum_reason || '—';
+  paintSeg('dehum', sys.dehum_override);
+
+  // Key metrics
+  document.getElementById('mAqi').textContent = fmt(sys.avg_aqi, 0);
+  document.getElementById('mOutTemp').textContent = fmt(sys.avg_outdoor_temp_f, 1);
+  document.getElementById('mOutHum').textContent = fmt(sys.avg_outdoor_humidity, 0);
+  document.getElementById('mInTemp').textContent = fmt(sys.indoor_temp_f, 1);
+  document.getElementById('mInHum').textContent = fmt(sys.indoor_humidity, 0);
+
+  // Targets (don't fight active drag)
+  if (sys.ideal_temperature_f != null && document.activeElement?.id !== 'targetTemp') {
+    document.getElementById('targetTemp').value = sys.ideal_temperature_f;
+    document.getElementById('targetTempVal').textContent = `${fmt(sys.ideal_temperature_f, 1)} °F`;
+  }
+  if (sys.ideal_humidity != null && document.activeElement?.id !== 'targetHum') {
+    document.getElementById('targetHum').value = sys.ideal_humidity;
+    document.getElementById('targetHumVal').textContent = `${fmt(sys.ideal_humidity, 0)}%`;
+  }
 }
 
-// ── Summary polling ────────────────────────────────────────────────────
+function paintSeg(prefix, override) {
+  document.getElementById(`${prefix}BtnAuto`).className = override == null ? 'active-auto' : '';
+  document.getElementById(`${prefix}BtnOn`).className   = override === true ? 'active-on' : '';
+  document.getElementById(`${prefix}BtnOff`).className  = override === false ? 'active-off' : '';
+}
+
+// ── Instant controls (no chart blocking!) ──────────────────────────────
+async function setVent(mode) {
+  paintSeg('vent', mode === 'auto' ? null : (mode === 'on'));
+  try {
+    const sys = mode === 'auto'
+      ? await api('/api/controls/vent', 'DELETE')
+      : await api(`/api/controls/vent/${mode}`, 'POST');
+    applySystem(sys);
+    toast(mode === 'auto' ? 'Vent → Auto' : `Vent → Force ${mode.toUpperCase()}`);
+    refreshEventsOnly();
+  } catch (e) {
+    toast(e.message, true);
+    pollSummary();
+  }
+}
+
+async function setDehum(mode) {
+  paintSeg('dehum', mode === 'auto' ? null : (mode === 'on'));
+  try {
+    const sys = mode === 'auto'
+      ? await api('/api/controls/dehum', 'DELETE')
+      : await api(`/api/controls/dehum/${mode}`, 'POST');
+    applySystem(sys);
+    toast(mode === 'auto' ? 'Dehumidifier → Auto' : `Dehumidifier → Force ${mode.toUpperCase()}`);
+    refreshEventsOnly();
+  } catch (e) {
+    toast(e.message, true);
+    pollSummary();
+  }
+}
+
+function bindTargetSlider(id, readoutId, field, suffix, decimals) {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    document.getElementById(readoutId).textContent = `${v.toFixed(decimals)}${suffix}`;
+    clearTimeout(targetTimers[field]);
+    targetTimers[field] = setTimeout(async () => {
+      try {
+        await api('/api/controls/config', 'PATCH', { [field]: v });
+        toast(`Saved ${field === 'ideal_temperature_f' ? 'target temp' : 'target humidity'}`);
+      } catch (e) { toast(e.message, true); }
+    }, 350);
+  });
+}
+
+// ── Rooms & Sensors grid ───────────────────────────────────────────────
+function renderRooms(sensors) {
+  const grid = document.getElementById('roomsGrid');
+  if (!sensors || !Object.keys(sensors).length) {
+    grid.innerHTML = '<div class="panel-sub">No sensors registered.</div>';
+    return;
+  }
+
+  const order = (a, b) => {
+    const rank = t => t === 'switchbot_ble' ? 0 : (t === 'dht11' ? 1 : 2);
+    const d = rank(a[1].sensor_type) - rank(b[1].sensor_type);
+    return d !== 0 ? d : a[1].name.localeCompare(b[1].name);
+  };
+
+  grid.innerHTML = Object.entries(sensors).sort(order).map(([sid, s]) => {
+    const v = s.reading?.values || {};
+    const m = s.reading?.metadata || {};
+    const typeLabel = s.sensor_type === 'switchbot_ble' ? 'SwitchBot'
+      : s.sensor_type === 'purpleair' ? 'Outdoor'
+      : s.sensor_type === 'dht11' ? 'Duct' : s.sensor_type;
+
+    const footParts = [];
+    if (s.sensor_type === 'purpleair') {
+      if (v.pm25_aqi != null) footParts.push(`AQI ${fmt(v.pm25_aqi, 0)}`);
+      if (v.pm2_5_atm != null) footParts.push(`${fmt(v.pm2_5_atm, 1)} µg/m³`);
+      if (v.dewpoint_f != null) footParts.push(`DP ${fmt(v.dewpoint_f, 0)}°F`);
+    } else if (s.sensor_type === 'switchbot_ble') {
+      if (v.battery != null) footParts.push(`Bat ${fmt(v.battery, 0)}%`);
+      if (v.rssi != null) footParts.push(`${fmt(v.rssi, 0)} dBm`);
+      if (m.age_seconds != null) footParts.push(fmtAge(m.age_seconds));
+    } else if (s.sensor_type === 'dht11') {
+      footParts.push('GPIO 4');
+    }
+    if (m.stale) footParts.push('stale');
+
+    return `
+      <div class="room-card">
+        <div class="room-head">
+          <div class="room-name">${esc(s.name)}</div>
+          <div class="room-tag">${esc(typeLabel)}</div>
+        </div>
+        <div class="room-nums num">
+          <span class="room-temp">${fmt(v.temperature_f, 1)}°F</span>
+          <span class="room-hum">${fmt(v.humidity, 0)}%</span>
+        </div>
+        <div class="room-foot num">
+          <span>${esc(footParts.join(' · ') || (s.reading?.error || 'Waiting…'))}</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ── Charts (Chart.js 4) ────────────────────────────────────────────────
+const BASE_SCALES_X = {
+  type: 'time',
+  grid: { color: '#1f2328', drawTicks: false },
+  ticks: { color: '#8b949e', maxRotation: 0, autoSkipPadding: 20, font: { size: 11 } },
+  border: { color: '#262a2f' },
+};
+
+function makeOrUpdateChart(id, config) {
+  if (charts[id]) {
+    charts[id].destroy();
+  }
+  const ctx = document.getElementById(id).getContext('2d');
+  charts[id] = new Chart(ctx, config);
+}
+
+function setHours(h) {
+  currentHours = h;
+  document.querySelectorAll('#rangePills button').forEach(b => {
+    b.className = Number(b.dataset.h) === h ? 'active' : '';
+  });
+  refreshCharts();
+}
+
+function toggleOutdoorTemp() {
+  showOutdoorInTemp = !showOutdoorInTemp;
+  document.getElementById('btnToggleOutdoor').textContent =
+    showOutdoorInTemp ? 'Temp: Indoor + Outdoor' : 'Temp: Indoor Only';
+  if (lastHistory) renderTempChart(lastHistory);
+}
+
+function buildStepPoints(events, prefix, initialState, startMs, endMs) {
+  const pts = [{ x: startMs, y: initialState ? 1 : 0 }];
+  let cur = initialState ? 1 : 0;
+  for (const ev of (events || [])) {
+    if (!ev.event_type.startsWith(prefix + '_')) continue;
+    const t = new Date(ev.timestamp).getTime();
+    if (t < startMs || t > endMs) continue;
+    cur = ev.event_type.endsWith('_on') ? 1 : 0;
+    pts.push({ x: t, y: cur });
+  }
+  pts.push({ x: endMs, y: cur });
+  return pts;
+}
+
+function renderTimeline(evData) {
+  if (!evData || !evData.window) return;
+  const startMs = new Date(evData.window.start).getTime();
+  const endMs   = new Date(evData.window.end).getTime();
+
+  // Offset Vent on lane 1.15..1.95 and Dehumidifier on lane 0.05..0.85 for crystal-clear separation
+  const ventPts = buildStepPoints(evData.events, 'vent', evData.initial_vent_state, startMs, endMs)
+    .map(p => ({ x: p.x, y: p.y ? 1.9 : 1.15 }));
+  const dehumPts = buildStepPoints(evData.events, 'dehum', evData.initial_dehum_state, startMs, endMs)
+    .map(p => ({ x: p.x, y: p.y ? 0.85 : 0.1 }));
+
+  makeOrUpdateChart('chartTimeline', {
+    type: 'line',
+    data: {
+      datasets: [
+        {
+          label: 'Fresh Air Vent',
+          data: ventPts,
+          stepped: true,
+          borderColor: '#38bdf8',
+          backgroundColor: 'rgba(56, 189, 248, 0.22)',
+          fill: { value: 1.15 },
+          borderWidth: 1.8,
+          pointRadius: 0,
+        },
+        {
+          label: 'Dehumidifier',
+          data: dehumPts,
+          stepped: true,
+          borderColor: '#22c55e',
+          backgroundColor: 'rgba(34, 197, 94, 0.22)',
+          fill: { value: 0.1 },
+          borderWidth: 1.8,
+          pointRadius: 0,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1b1e21', borderColor: '#353b42', borderWidth: 1,
+          callbacks: {
+            label: ctx => {
+              const isVent = ctx.datasetIndex === 0;
+              const on = isVent ? ctx.parsed.y > 1.5 : ctx.parsed.y > 0.5;
+              return `${ctx.dataset.label}: ${on ? 'ON' : 'OFF'}`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { ...BASE_SCALES_X, min: startMs, max: endMs },
+        y: {
+          min: 0, max: 2.05,
+          grid: { color: '#1f2328' },
+          border: { color: '#262a2f' },
+          afterBuildTicks: axis => { axis.ticks = [{ value: 0.48 }, { value: 1.52 }]; },
+          ticks: {
+            color: '#8b949e', font: { size: 11 },
+            callback: v => v > 1 ? 'Vent' : 'Dehum',
+          },
+        },
+      },
+    },
+  });
+}
+
+function renderTempChart(hist) {
+  const startMs = new Date(hist.window.start).getTime();
+  const endMs   = new Date(hist.window.end).getTime();
+  const datasets = [];
+  let idx = 0;
+
+  for (const [sid, s] of Object.entries(hist.series || {})) {
+    if (!showOutdoorInTemp && s.sensor_type === 'purpleair') continue;
+    const f = s.fields?.temperature_f;
+    if (!f || !f.t.length) continue;
+    const color = PALETTE[idx++ % PALETTE.length];
+    datasets.push({
+      label: s.name,
+      data: f.t.map((t, i) => ({ x: new Date(t).getTime(), y: f.v[i] })),
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: s.sensor_type === 'purpleair' ? 1.5 : 2,
+      borderDash: s.sensor_type === 'purpleair' ? [5, 3] : [],
+      pointRadius: 0,
+      tension: 0.15,
+    });
+  }
+
+  document.getElementById('tempChartSub').textContent =
+    showOutdoorInTemp ? 'All sensors (click button above for Indoor-only zoom)' : 'Indoor rooms zoomed';
+
+  makeOrUpdateChart('chartTemp', {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#8b949e', boxWidth: 10, padding: 12, font: { size: 11 } } },
+        tooltip: { backgroundColor: '#1b1e21', borderColor: '#353b42', borderWidth: 1 },
+      },
+      scales: {
+        x: { ...BASE_SCALES_X, min: startMs, max: endMs },
+        y: {
+          grid: { color: '#1f2328' },
+          border: { color: '#262a2f' },
+          ticks: { color: '#8b949e', font: { size: 11 }, callback: v => `${v}°` },
+        },
+      },
+    },
+  });
+}
+
+function renderHumChart(hist) {
+  const startMs = new Date(hist.window.start).getTime();
+  const endMs   = new Date(hist.window.end).getTime();
+  const datasets = [];
+  let idx = 0;
+
+  for (const [sid, s] of Object.entries(hist.series || {})) {
+    const f = s.fields?.humidity;
+    if (!f || !f.t.length) continue;
+    const color = PALETTE[idx++ % PALETTE.length];
+    datasets.push({
+      label: s.name,
+      data: f.t.map((t, i) => ({ x: new Date(t).getTime(), y: f.v[i] })),
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: s.sensor_type === 'purpleair' ? 1.5 : 2,
+      borderDash: s.sensor_type === 'purpleair' ? [5, 3] : [],
+      pointRadius: 0,
+      tension: 0.15,
+    });
+  }
+
+  makeOrUpdateChart('chartHum', {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#8b949e', boxWidth: 10, padding: 12, font: { size: 11 } } },
+        tooltip: { backgroundColor: '#1b1e21', borderColor: '#353b42', borderWidth: 1 },
+      },
+      scales: {
+        x: { ...BASE_SCALES_X, min: startMs, max: endMs },
+        y: {
+          suggestedMin: 20, suggestedMax: 70,
+          grid: { color: '#1f2328' },
+          border: { color: '#262a2f' },
+          ticks: { color: '#8b949e', font: { size: 11 }, callback: v => `${v}%` },
+        },
+      },
+    },
+  });
+}
+
+function renderAqiChart(hist) {
+  const startMs = new Date(hist.window.start).getTime();
+  const endMs   = new Date(hist.window.end).getTime();
+  const datasets = [];
+
+  for (const [sid, s] of Object.entries(hist.series || {})) {
+    const aqi = s.fields?.pm25_aqi;
+    const pm  = s.fields?.pm2_5_atm;
+    if (aqi && aqi.t.length) {
+      datasets.push({
+        label: `${s.name} AQI`,
+        yAxisID: 'y',
+        data: aqi.t.map((t, i) => ({ x: new Date(t).getTime(), y: aqi.v[i] })),
+        borderColor: '#38bdf8',
+        backgroundColor: 'rgba(56, 189, 248, 0.14)',
+        fill: true,
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.15,
+      });
+    }
+    if (pm && pm.t.length) {
+      datasets.push({
+        label: 'PM2.5 (µg/m³)',
+        yAxisID: 'y1',
+        data: pm.t.map((t, i) => ({ x: new Date(t).getTime(), y: pm.v[i] })),
+        borderColor: '#f59e0b',
+        borderDash: [4, 3],
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.15,
+      });
+    }
+  }
+
+  makeOrUpdateChart('chartAqi', {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#8b949e', boxWidth: 10, padding: 12, font: { size: 11 } } },
+        tooltip: { backgroundColor: '#1b1e21', borderColor: '#353b42', borderWidth: 1 },
+      },
+      scales: {
+        x: { ...BASE_SCALES_X, min: startMs, max: endMs },
+        y: {
+          position: 'left', min: 0, suggestedMax: 25,
+          grid: { color: '#1f2328' },
+          border: { color: '#262a2f' },
+          ticks: { color: '#8b949e', font: { size: 11 } },
+          title: { display: true, text: 'AQI', color: '#8b949e', font: { size: 11 } },
+        },
+        y1: {
+          position: 'right', min: 0, suggestedMax: 10,
+          grid: { drawOnChartArea: false },
+          border: { color: '#262a2f' },
+          ticks: { color: '#f59e0b', font: { size: 11 } },
+          title: { display: true, text: 'µg/m³', color: '#f59e0b', font: { size: 11 } },
+        },
+      },
+    },
+  });
+}
+
+// ── SwitchBot forwarder management ─────────────────────────────────────
+async function loadSwitchBots() {
+  try {
+    const [managed, nearby] = await Promise.all([
+      api('/api/switchbots'),
+      api('/api/switchbots/nearby'),
+    ]);
+    renderSwitchBotTable(managed.devices || []);
+    renderNearby(nearby || []);
+  } catch (e) {
+    console.warn('SwitchBot load failed:', e);
+  }
+}
+
+function renderSwitchBotTable(devices) {
+  const tb = document.getElementById('sbTableBody');
+  if (!devices.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="panel-sub">No SwitchBot sensors configured yet. Click "Scan Nearby (8s)".</td></tr>';
+    return;
+  }
+  tb.innerHTML = devices.map(d => {
+    const l = d.live;
+    const reading = (l && l.temperature_f != null) ? `${fmt(l.temperature_f, 1)} °F / ${fmt(l.humidity, 0)}%` : 'Waiting…';
+    const bat = (l && l.battery != null) ? `${fmt(l.battery, 0)}%` : '—';
+    const rssi = (l && l.rssi != null) ? `${fmt(l.rssi, 0)} dBm` : '—';
+    const seen = l ? fmtAge(l.age_seconds) : '—';
+    return `
+      <tr>
+        <td style="font-weight:600;">${esc(d.name)}</td>
+        <td class="mono" style="color:var(--muted); font-size:12px;">${esc(d.mac_address)}</td>
+        <td class="num">${esc(reading)}</td>
+        <td class="num">${esc(bat)}</td>
+        <td class="num">${esc(rssi)}</td>
+        <td class="num" style="color:var(--muted);">${esc(seen)}</td>
+        <td>
+          <div class="sb-actions">
+            <button class="btn btn-xs ${d.forward_to_ha ? 'btn-green' : ''}" onclick="toggleHA('${esc(d.sensor_id)}', ${!d.forward_to_ha})">${d.forward_to_ha ? 'HA: ON' : 'HA: OFF'}</button>
+            <button class="btn btn-xs" onclick="renameSB('${esc(d.sensor_id)}', '${esc(d.name)}')">Rename</button>
+            <button class="btn btn-xs btn-red" onclick="removeSB('${esc(d.sensor_id)}', '${esc(d.name)}')">Remove</button>
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function renderNearby(nearby) {
+  const unmanaged = nearby.filter(d => !d.managed);
+  const wrap = document.getElementById('nearbyWrap');
+  const list = document.getElementById('nearbyList');
+  if (!unmanaged.length) {
+    wrap.style.display = 'none';
+    return;
+  }
+  wrap.style.display = '';
+  list.innerHTML = unmanaged.map(d => {
+    const def = `SwitchBot ${d.mac_address.slice(-5).replace(':', '')}`;
+    return `
+      <div class="nearby-row">
+        <div>
+          <strong>${esc(d.model || 'SwitchBot Meter')}</strong>
+          <span class="mono" style="color:var(--muted); margin-left:8px;">${esc(d.mac_address)}</span>
+        </div>
+        <div class="num" style="color:var(--muted);">
+          ${fmt(d.temperature_f, 1)} °F · ${fmt(d.humidity, 0)}% · ${d.rssi != null ? fmt(d.rssi, 0) + ' dBm' : '—'} (${esc(fmtAge(d.age_seconds))})
+        </div>
+        <button class="btn btn-xs btn-sky" onclick="addNearby('${esc(d.mac_address)}', '${esc(def)}')">+ Add to HA</button>
+      </div>`;
+  }).join('');
+}
+
+async function scanNearby(rescan = true) {
+  const btn = document.getElementById('btnScanBle');
+  btn.disabled = true;
+  btn.textContent = 'Scanning BLE…';
+  try {
+    const nearby = await api(`/api/switchbots/nearby?rescan=${rescan}`);
+    const managed = await api('/api/switchbots');
+    renderSwitchBotTable(managed.devices || []);
+    renderNearby(nearby || []);
+    toast(`Found ${(nearby || []).length} SwitchBot meter(s) in range`);
+  } catch (e) { toast(e.message, true); }
+  finally {
+    btn.disabled = false;
+    btn.textContent = 'Scan Nearby (8s)';
+  }
+}
+
+async function addNearby(mac, defName) {
+  const name = window.prompt(`Room name for ${mac}:`, defName);
+  if (!name || !name.trim()) return;
+  try {
+    await api('/api/switchbots', 'POST', { mac_address: mac, name: name.trim(), forward_to_ha: true });
+    toast(`Added "${name.trim()}"`);
+    await Promise.all([loadSwitchBots(), pollSummary()]);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function addManualSwitchBot() {
+  const mac = document.getElementById('sbMac').value.trim();
+  const name = document.getElementById('sbName').value.trim();
+  if (!mac || !name) { toast('Enter both MAC and room name', true); return; }
+  try {
+    await api('/api/switchbots', 'POST', { mac_address: mac, name, forward_to_ha: true });
+    document.getElementById('sbMac').value = '';
+    document.getElementById('sbName').value = '';
+    toast(`Added "${name}"`);
+    await Promise.all([loadSwitchBots(), pollSummary()]);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleHA(id, next) {
+  try {
+    await api(`/api/switchbots/${encodeURIComponent(id)}`, 'PATCH', { forward_to_ha: next });
+    toast(next ? 'Forwarding to Home Assistant' : 'Removed from Home Assistant');
+    await loadSwitchBots();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renameSB(id, cur) {
+  const name = window.prompt('New room name:', cur);
+  if (!name || !name.trim() || name.trim() === cur) return;
+  try {
+    await api(`/api/switchbots/${encodeURIComponent(id)}`, 'PATCH', { name: name.trim() });
+    toast(`Renamed to "${name.trim()}"`);
+    await Promise.all([loadSwitchBots(), pollSummary(), refreshCharts()]);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function removeSB(id, name) {
+  if (!window.confirm(`Remove "${name}" from Vent Pi and Home Assistant?`)) return;
+  try {
+    await api(`/api/switchbots/${encodeURIComponent(id)}`, 'DELETE');
+    toast(`Removed "${name}"`);
+    await Promise.all([loadSwitchBots(), pollSummary(), refreshCharts()]);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ── Polling ────────────────────────────────────────────────────────────
 async function pollSummary() {
   try {
     const data = await api('/api/dashboard/summary');
-    applySystemState(data.system);
-    applySensors(data.sensors);
-    document.getElementById('statusDot').classList.add('live');
-    const ts = data.system?.timestamp
-      ? new Date(data.system.timestamp).toLocaleTimeString()
-      : new Date().toLocaleTimeString();
-    document.getElementById('lastUpdated').textContent = `Last updated: ${ts}`;
+    applySystem(data.system);
+    renderRooms(data.sensors);
   } catch (e) {
-    document.getElementById('statusDot').classList.remove('live');
+    document.getElementById('connDot').className = 'dot';
     console.warn('Summary poll failed:', e);
   }
 }
 
-function applySystemState(sys) {
-  if (!sys) return;
-
-  // Automation mode
-  document.getElementById('automationMode').textContent =
-    (sys.automation_mode || '—').replace(/_/g, ' ').toUpperCase();
-
-  // Vent
-  const ventOn = !!sys.vent_state;
-  const ventOverride = sys.vent_override != null;
-  const vb = document.getElementById('ventStateBadge');
-  vb.textContent  = ventOn ? 'ON' : 'OFF';
-  vb.className    = `badge ${ventOn ? 'badge-on' : 'badge-off'}`;
-  document.getElementById('ventOverrideBadge').style.display = ventOverride ? '' : 'none';
-
-  // Dehum
-  const dehumOn = !!sys.dehum_state;
-  const dehumOverride = sys.dehum_override != null;
-  const db = document.getElementById('dehumStateBadge');
-  db.textContent  = dehumOn ? 'ON' : 'OFF';
-  db.className    = `badge ${dehumOn ? 'badge-on' : 'badge-off'}`;
-  document.getElementById('dehumOverrideBadge').style.display = dehumOverride ? '' : 'none';
-
-  // Key metrics
-  document.getElementById('metricAqi').textContent     = fmt(sys.avg_aqi, 0);
-  document.getElementById('metricOutTemp').textContent  = fmt(sys.avg_outdoor_temp_f);
-  document.getElementById('metricOutHum').textContent   = fmt(sys.avg_outdoor_humidity);
-  document.getElementById('metricInTemp').textContent   = fmt(sys.indoor_temp_f);
-  document.getElementById('metricInHum').textContent    = fmt(sys.indoor_humidity);
+async function refreshEventsOnly() {
+  try {
+    lastEvents = await api(`/api/dashboard/events?hours=${currentHours}`);
+    renderTimeline(lastEvents);
+  } catch (e) { console.warn('Events refresh failed:', e); }
 }
 
-function applySensors(sensors) {
-  const grid = document.getElementById('sensorGrid');
-  if (!sensors || Object.keys(sensors).length === 0) {
-    grid.innerHTML = '<div style="color:var(--text-muted);font-size:0.85rem;">No sensors registered.</div>';
-    return;
-  }
-  grid.innerHTML = '';
-  for (const [sid, info] of Object.entries(sensors)) {
-    const reading = info.reading;
-    const schema  = info.schema || {};
-    const values  = reading?.values || {};
-    const isValid = reading?.is_valid ?? false;
-    const stale   = reading?.metadata?.stale ? ' (stale)' : '';
-
-    let rows = '';
-    for (const [field, unit] of Object.entries(schema)) {
-      const val = values[field];
-      if (val == null) continue;
-      rows += `
-        <div class="field-row">
-          <span class="field-name">${field.replace(/_/g,' ')}</span>
-          <span>
-            <span class="field-value">${fmt(val)}</span>
-            <span class="field-unit">${unit}</span>
-          </span>
-        </div>`;
-    }
-    if (!rows) {
-      rows = '<div class="field-row" style="color:var(--text-muted);font-size:0.78rem;">' +
-        (isValid ? 'No data' : (reading?.error || 'Read failed')) + '</div>';
-    }
-
-    grid.innerHTML += `
-      <div class="sensor-card">
-        <div class="sensor-title">
-          ${info.name}
-          <span class="sensor-type" style="margin-left:6px;">${info.sensor_type}${stale}</span>
-        </div>
-        ${rows}
-      </div>`;
-  }
-}
-
-// ── Chart rendering ────────────────────────────────────────────────────
 async function refreshCharts() {
-  const hours = document.getElementById('historyHours').value;
   try {
-    const [history, events] = await Promise.all([
-      api(`/api/dashboard/history?hours=${hours}`),
-      api(`/api/dashboard/events?hours=${hours}`),
+    const [hist, ev] = await Promise.all([
+      api(`/api/dashboard/history?hours=${currentHours}`),
+      api(`/api/dashboard/events?hours=${currentHours}`),
     ]);
-    drawTimeline(events, hours);
-    drawAqi(history);
-    drawTemp(history);
-    drawHum(history);
-    chartsInitialized = true;
+    lastHistory = hist;
+    lastEvents = ev;
+    const mins = Math.round((hist.window?.bucket_seconds || 300) / 60);
+    document.getElementById('chartResolution').textContent =
+      `Full ${currentHours}h window · ${mins}-min averages (local time)`;
+    renderTimeline(ev);
+    renderTempChart(hist);
+    renderHumChart(hist);
+    renderAqiChart(hist);
   } catch (e) {
-    console.warn('Chart refresh failed:', e);
+    console.warn('Charts refresh failed:', e);
   }
 }
 
-// The backend emits naive-UTC ISO timestamps (no "Z"); the other charts feed
-// those straight to Plotly. Build the window bounds in the same naive-UTC
-// format so the step plot lines up with them.
-function utcNaiveISO(d) {
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString().slice(0, -1);   // drop trailing "Z"
-}
-
-function drawTimeline(events, hours) {
-  // Window bounds for the step plots (naive-UTC strings).
-  const nowMs = Date.now();
-  const now   = utcNaiveISO(new Date(nowMs));
-  const start = utcNaiveISO(new Date(nowMs - hours * 3600 * 1000));
-
-  const ventTrace  = buildStepTrace(events, 'vent',  '#4f8ef7', start, now, 'y');
-  const dehumTrace = buildStepTrace(events, 'dehum', '#34d399', start, now, 'y2');
-
-  // Two stacked panels sharing one x-axis: vent on top, dehumidifier below.
-  // Each y-axis is a clean OFF(0)/ON(1) so run durations read as filled bands.
-  const yAxisCommon = {
-    gridcolor: '#2e3250', linecolor: '#2e3250', zerolinecolor: '#2e3250',
-    tickvals: [0, 1], ticktext: ['OFF', 'ON'], range: [-0.15, 1.15], fixedrange: true,
-  };
-  const layout = {
-    ...PLOTLY_LAYOUT_BASE,
-    margin: { t: 20, b: 40, l: 50, r: 20 },
-    hovermode: 'x unified',
-    showlegend: false,
-    xaxis:  { ...PLOTLY_LAYOUT_BASE.xaxis, anchor: 'y2', type: 'date' },
-    yaxis:  { ...yAxisCommon, domain: [0.56, 1.0],  title: { text: 'Vent', font: { size: 11 } } },
-    yaxis2: { ...yAxisCommon, domain: [0.0, 0.44], title: { text: 'Dehumidifier', font: { size: 11 } } },
-  };
-  Plotly.newPlot('chartTimeline', [ventTrace, dehumTrace], layout, PLOTLY_CONFIG);
-}
-
-// Convert a list of on/off cycle events into a 0/1 step series spanning the
-// whole look-back window, so the chart shows exactly when (and how long) a
-// device was running.
-function buildStepTrace(events, prefix, color, start, now, yaxis) {
-  // Events arrive newest-first; we want oldest-first for this device.
-  const devEvents = (events || [])
-    .filter(e => e.event_type.startsWith(prefix))
-    .slice()
-    .reverse();
-
-  const x = [], y = [], text = [];
-  // State before the first event in-window is the opposite of that event;
-  // if there are no events, assume OFF for the whole window.
-  let state = devEvents.length ? (devEvents[0].event_type.endsWith('_on') ? 0 : 1) : 0;
-
-  x.push(start); y.push(state); text.push('');
-  for (const e of devEvents) {
-    state = e.event_type.endsWith('_on') ? 1 : 0;
-    x.push(e.timestamp);
-    y.push(state);
-    text.push(`${state ? 'ON' : 'OFF'}${e.is_override ? ' (manual)' : ''} — ${e.reason || ''}`);
-  }
-  // Extend the current state to "now".
-  x.push(now); y.push(state); text.push('');
-
-  return {
-    x, y, text, yaxis,
-    type: 'scatter',
-    mode: 'lines',
-    line: { color, width: 2, shape: 'hv' },
-    fill: 'tozeroy',
-    fillcolor: color + '33',
-    hoverinfo: 'text+x',
-    name: prefix,
-  };
-}
-
-function drawAqi(history) {
-  const traces = [];
-  for (const [sid, data] of Object.entries(history)) {
-    if (!data.pm25_aqi) continue;
-    traces.push({
-      x: data.timestamps, y: data.pm25_aqi,
-      type: 'scatter', mode: 'lines', name: `${sid} PM2.5 AQI`,
-      line: { width: 2 },
-    });
-  }
-  const layout = {
-    ...PLOTLY_LAYOUT_BASE,
-    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: 'AQI' },
-    shapes: [{ type: 'line', x0: 0, x1: 1, xref: 'paper', y0: 50, y1: 50, line: { color: '#ef4444', width: 1, dash: 'dot' } }],
-  };
-  Plotly.newPlot('chartAqi', traces.length ? traces : emptyTrace(), layout, PLOTLY_CONFIG);
-}
-
-function drawTemp(history) {
-  const traces = [];
-  for (const [sid, data] of Object.entries(history)) {
-    const field = sid.includes('dht11') ? 'temperature_f' : 'temperature_f';
-    if (!data[field]) continue;
-    traces.push({
-      x: data.timestamps, y: data[field],
-      type: 'scatter', mode: 'lines', name: sid,
-      line: { width: 2 },
-    });
-  }
-  const layout = {
-    ...PLOTLY_LAYOUT_BASE,
-    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: '°F' },
-  };
-  Plotly.newPlot('chartTemp', traces.length ? traces : emptyTrace(), layout, PLOTLY_CONFIG);
-}
-
-function drawHum(history) {
-  const traces = [];
-  for (const [sid, data] of Object.entries(history)) {
-    if (!data.humidity) continue;
-    traces.push({
-      x: data.timestamps, y: data.humidity,
-      type: 'scatter', mode: 'lines', name: sid,
-      line: { width: 2 },
-    });
-  }
-  const layout = {
-    ...PLOTLY_LAYOUT_BASE,
-    yaxis: { ...PLOTLY_LAYOUT_BASE.yaxis, title: '%', range: [0, 100] },
-  };
-  Plotly.newPlot('chartHum', traces.length ? traces : emptyTrace(), layout, PLOTLY_CONFIG);
-}
-
-function emptyTrace() {
-  return [{ x: [], y: [], type: 'scatter', mode: 'lines', name: 'No data' }];
-}
-
-// ── Override controls ──────────────────────────────────────────────────
-// Optimistically paint a device badge so feedback is instant, then refresh
-// from the server to confirm.
-function paintDevice(prefix, on, overridden) {
-  const b = document.getElementById(`${prefix}StateBadge`);
-  if (on != null) {
-    b.textContent = on ? 'ON' : 'OFF';
-    b.className   = `badge ${on ? 'badge-on' : 'badge-off'}`;
-  }
-  document.getElementById(`${prefix}OverrideBadge`).style.display = overridden ? '' : 'none';
-}
-
-async function setVentOverride(state) {
-  paintDevice('vent', state === 'on', true);          // instant feedback
-  try {
-    await api(`/api/controls/vent/${state}`, 'POST');
-    toast(`Vent forced ${state.toUpperCase()}`);
-  } catch (e) { toast(e.message, true); }
-  pollSummary();
-  refreshCharts();
-}
-async function clearVentOverride() {
-  paintDevice('vent', null, false);
-  try {
-    await api('/api/controls/vent', 'DELETE');
-    toast('Vent returned to Auto');
-  } catch (e) { toast(e.message, true); }
-  pollSummary();
-  refreshCharts();
-}
-async function setDehumOverride(state) {
-  paintDevice('dehum', state === 'on', true);
-  try {
-    await api(`/api/controls/dehum/${state}`, 'POST');
-    toast(`Dehumidifier forced ${state.toUpperCase()}`);
-  } catch (e) { toast(e.message, true); }
-  pollSummary();
-  refreshCharts();
-}
-async function clearDehumOverride() {
-  paintDevice('dehum', null, false);
-  try {
-    await api('/api/controls/dehum', 'DELETE');
-    toast('Dehumidifier returned to Auto');
-  } catch (e) { toast(e.message, true); }
-  pollSummary();
-  refreshCharts();
-}
-
-// ── Auto-mode targets (temperature & humidity) ──────────────────────────
-const _patchTimers = {};
-
-// Keep a slider + number input in sync and PATCH the config (debounced).
-function bindTarget(rangeId, numId, field, decimals) {
-  const range = document.getElementById(rangeId);
-  const num   = document.getElementById(numId);
-
-  const clamp = v => Math.min(Number(range.max), Math.max(Number(range.min), v));
-
-  const sync = (value, fromInput) => {
-    const v = clamp(Number(value));
-    if (Number.isNaN(v)) return;
-    range.value = v;
-    // Don't fight the user while they're mid-typing in the number box.
-    if (fromInput !== 'num') num.value = v.toFixed(decimals);
-    schedulePatch(field, v);
-  };
-
-  range.addEventListener('input', () => sync(range.value, 'range'));
-  num.addEventListener('input',   () => sync(num.value,   'num'));
-  // Normalise the displayed number once the user leaves the field.
-  num.addEventListener('change',  () => { num.value = clamp(Number(num.value)).toFixed(decimals); });
-}
-
-function schedulePatch(field, value) {
-  clearTimeout(_patchTimers[field]);
-  _patchTimers[field] = setTimeout(async () => {
-    try {
-      await api('/api/controls/config', 'PATCH', { [field]: value });
-      toast(`Target updated: ${field.replace(/_/g, ' ')} = ${value}`);
-    } catch (e) { toast(e.message, true); }
-  }, 500);
-}
-
-async function loadTargets() {
-  try {
-    const cfg = await api('/api/controls/config');
-    setTargetValue('targetTempRange', 'targetTempNum', cfg.ideal_temperature_f, 1);
-    setTargetValue('targetHumRange',  'targetHumNum',  cfg.ideal_humidity,      0);
-  } catch (e) {
-    console.warn('Could not load targets:', e);
-  }
-}
-
-function setTargetValue(rangeId, numId, value, decimals) {
-  if (value == null) return;
-  document.getElementById(rangeId).value = value;
-  document.getElementById(numId).value   = Number(value).toFixed(decimals);
-}
-
-// ── Add sensor ─────────────────────────────────────────────────────────
-async function registerSensor() {
-  const sensor_id = document.getElementById('newSensorId').value.trim();
-  const name      = document.getElementById('newSensorName').value.trim();
-  const base_url  = document.getElementById('newSensorUrl').value.trim();
-  if (!sensor_id || !name || !base_url) { toast('Please fill in all fields', true); return; }
-  try {
-    await api('/api/sensors/register', 'POST', { sensor_id, name, base_url });
-    toast(`Sensor "${name}" registered`);
-    ['newSensorId','newSensorName','newSensorUrl'].forEach(id => document.getElementById(id).value = '');
-    pollSummary();
-  } catch (e) { toast(e.message, true); }
+async function refreshAll() {
+  await Promise.all([pollSummary(), loadSwitchBots(), refreshCharts()]);
 }
 
 // ── Bootstrap ──────────────────────────────────────────────────────────
-bindTarget('targetTempRange', 'targetTempNum', 'ideal_temperature_f', 1);
-bindTarget('targetHumRange',  'targetHumNum',  'ideal_humidity',      0);
-loadTargets();
-pollSummary();
-refreshCharts();
-
-// Live summary every 5 s, charts every 60 s
-setInterval(pollSummary,   5_000);
-setInterval(refreshCharts, 60_000);
+bindTargetSlider('targetTemp', 'targetTempVal', 'ideal_temperature_f', ' °F', 1);
+bindTargetSlider('targetHum',  'targetHumVal',  'ideal_humidity',      '%',   0);
+refreshAll();
+setInterval(pollSummary,    4_000);
+setInterval(loadSwitchBots, 12_000);
+setInterval(refreshCharts,  60_000);
 </script>
 </body>
 </html>

@@ -1,14 +1,16 @@
 """
 Automation background service.
 
-Uses APScheduler to run the state machine on a fixed interval and
-persists sensor readings + cycle events to the database.
+Runs the state machine on a fixed interval, manages the SwitchBot BLE
+scanner and Home Assistant MQTT bridge, handles immediate manual/auto
+overrides, persists readings/events, and prunes old SQLite history daily.
 """
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -18,53 +20,49 @@ from webapp.controllers.gpio_controller import GPIOController
 from webapp.controllers.vent_dehum_controller import VentDehumController
 from webapp.database import (
     CycleEvent,
+    ManagedSwitchBot,
     SessionLocal,
     SensorReadingRecord,
     SystemState,
     init_db,
+    prune_old_records,
 )
+from webapp.mqtt_bridge import MQTTBridge
 from webapp.sensors.dht11_sensor import DHT11Sensor
 from webapp.sensors.purpleair_sensor import PurpleAirSensor
 from webapp.sensors.registry import SensorRegistry
+from webapp.sensors.switchbot_ble import (
+    SwitchBotBLEManager,
+    SwitchBotCacheEntry,
+    SwitchBotSensor,
+)
 
 logger = logging.getLogger("vent_automation")
 
-# IDs used to look up the two built-in sensors
 OUTDOOR_SENSOR_ID = "outdoor_purpleair"
 INDOOR_SENSOR_ID = "indoor_dht11"
 
 
 class AutomationService:
-    """
-    Lifecycle manager for the background automation loop.
-
-    Call :meth:`start` once at application startup and :meth:`stop` at
-    shutdown.  The service can be accessed at runtime to read/write the
-    override flags.
-    """
+    """Lifecycle manager for the automation loop, BLE scanner, and MQTT bridge."""
 
     def __init__(self, cfg: AutomationConfig) -> None:
         self.cfg = cfg
         self._scheduler: Optional[BackgroundScheduler] = None
         self._state_machine: Optional[VentDehumStateMachine] = None
         self._gpio: Optional[GPIOController] = None
-
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
+        self._ble_manager: Optional[SwitchBotBLEManager] = None
+        self._mqtt_bridge: Optional[MQTTBridge] = None
+        self._sb_forward_map: Dict[str, bool] = {}
+        self._sb_map_lock = threading.RLock()
 
     def start(self) -> None:
-        """Initialise hardware, register sensors, and start the scheduler."""
         logger.info("AutomationService: starting…")
         init_db()
 
         registry = SensorRegistry.instance()
 
-        # Register built-in sensors
-        outdoor = PurpleAirSensor(
-            sensor_id=OUTDOOR_SENSOR_ID,
-            name="Outdoor PurpleAir",
-        )
+        outdoor = PurpleAirSensor(sensor_id=OUTDOOR_SENSOR_ID, name="Outdoor PurpleAir")
         indoor = DHT11Sensor(
             sensor_id=INDOOR_SENSOR_ID,
             name="Indoor DHT11",
@@ -73,7 +71,10 @@ class AutomationService:
         registry.register(outdoor)
         registry.register(indoor)
 
-        # Hardware controllers
+        self._ble_manager = SwitchBotBLEManager()
+        self._ble_manager.set_on_update(self._on_switchbot_ble_update)
+        self._load_persisted_switchbots(registry)
+
         self._gpio = GPIOController()
         controller = VentDehumController(
             self._gpio,
@@ -81,7 +82,6 @@ class AutomationService:
             dehum_pin=self.cfg.__dict__.get("dehum_gpio_pin", 22),
         )
 
-        # State machine
         self._state_machine = VentDehumStateMachine(
             controller=controller,
             registry=registry,
@@ -90,50 +90,236 @@ class AutomationService:
             cfg=self.cfg,
         )
 
-        # Ensure there is an initial system-state row
         self._upsert_system_state({})
 
-        # Scheduler
+        self._ble_manager.start()
+        self._mqtt_bridge = MQTTBridge(self)
+        self._mqtt_bridge.start()
+
         self._scheduler = BackgroundScheduler(daemon=True)
         self._scheduler.add_job(
             self._run_cycle,
             trigger="interval",
             seconds=self.cfg.update_interval_s,
+            next_run_time=datetime.now(),  # run immediately at startup!
             id="automation_cycle",
             replace_existing=True,
             max_instances=1,
         )
-        self._scheduler.start()
-        logger.info(
-            f"AutomationService: scheduler started "
-            f"(interval={self.cfg.update_interval_s}s)"
+        self._scheduler.add_job(
+            prune_old_records,
+            trigger="interval",
+            hours=12,
+            id="db_retention_prune",
+            replace_existing=True,
+            max_instances=1,
         )
+        self._scheduler.start()
+        logger.info("AutomationService: scheduler started (interval=%ss)", self.cfg.update_interval_s)
 
     def stop(self) -> None:
-        """Stop the scheduler and clean up GPIO resources."""
         if self._scheduler and self._scheduler.running:
             self._scheduler.shutdown(wait=False)
+        if self._mqtt_bridge:
+            self._mqtt_bridge.stop()
+        if self._ble_manager:
+            self._ble_manager.stop()
         if self._gpio:
             self._gpio.cleanup()
         logger.info("AutomationService: stopped")
 
     # ------------------------------------------------------------------
-    # Override accessors (called by the API layer)
+    # Unified live state & instant controls (used by REST API + MQTT)
+    # ------------------------------------------------------------------
+
+    def get_live_system_state(self) -> Dict[str, Any]:
+        sm = self._state_machine
+        mqtt = self._mqtt_bridge
+        base: Dict[str, Any] = {
+            "mqtt_configured": bool(mqtt and mqtt.is_configured),
+            "mqtt_connected": bool(mqtt and mqtt.is_connected),
+            "mqtt_error": mqtt.last_error if mqtt else None,
+            "ideal_temperature_f": self.cfg.ideal_temperature_f,
+            "ideal_humidity": self.cfg.ideal_humidity,
+        }
+        if sm is None:
+            return base
+        ts = sm.last_update_ts or datetime.now(timezone.utc)
+        base.update(
+            {
+                "timestamp": ts.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "vent_state": bool(sm.controller.get_vent_state()),
+                "dehum_state": bool(sm.controller.get_dehumidifier_state()),
+                "vent_override": sm.vent_override,
+                "dehum_override": sm.dehum_override,
+                "vent_reason": sm.last_vent_reason,
+                "dehum_reason": sm.last_dehum_reason,
+                "automation_mode": sm.automation_mode,
+                "avg_aqi": round(sm.avg_aqi, 1) if sm.avg_aqi is not None else None,
+                "avg_outdoor_temp_f": round(sm.avg_outdoor_temp_f, 1) if sm.avg_outdoor_temp_f is not None else None,
+                "avg_outdoor_humidity": round(sm.avg_outdoor_humidity, 1) if sm.avg_outdoor_humidity is not None else None,
+                "indoor_temp_f": round(sm.indoor_temp_f, 1) if sm.indoor_temp_f is not None else None,
+                "indoor_humidity": round(sm.indoor_humidity, 1) if sm.indoor_humidity is not None else None,
+            }
+        )
+        return base
+
+    def _record_control_event(
+        self,
+        device: str,
+        *,
+        state: bool,
+        hw_changed: bool,
+        override: Optional[bool],
+        reason: str,
+        is_override: bool,
+    ) -> None:
+        db = SessionLocal()
+        try:
+            ts = datetime.now(tz=timezone.utc)
+            row = db.query(SystemState).first()
+            if row is None:
+                row = SystemState(id=1)
+                db.add(row)
+            row.timestamp = ts
+            setattr(row, f"{device}_state", state)
+            setattr(row, f"{device}_override", override)
+            if hw_changed:
+                db.add(
+                    CycleEvent(
+                        timestamp=ts,
+                        event_type=f"{device}_{'on' if state else 'off'}",
+                        reason=reason,
+                        is_override=is_override,
+                    )
+                )
+            db.commit()
+        except Exception:  # noqa: BLE001
+            db.rollback()
+        finally:
+            db.close()
+
+    def force_vent(self, state: bool, source: str = "Manual override") -> Dict[str, Any]:
+        sm = self._state_machine
+        assert sm is not None
+        reason = f"{source} — forced {'ON' if state else 'OFF'}"
+        new_state, changed = sm.force_vent(state, reason)
+        self._record_control_event(
+            "vent", state=new_state, hw_changed=changed, override=state, reason=reason, is_override=True
+        )
+        self.notify_state_changed()
+        return self.get_live_system_state()
+
+    def auto_vent(self, source: str = "Returned to Auto") -> Dict[str, Any]:
+        sm = self._state_machine
+        assert sm is not None
+        new_state, changed, reason = sm.clear_vent_override()
+        self._record_control_event(
+            "vent",
+            state=new_state,
+            hw_changed=changed,
+            override=None,
+            reason=f"{source} ({reason})",
+            is_override=False,
+        )
+        self.notify_state_changed()
+        return self.get_live_system_state()
+
+    def force_dehum(self, state: bool, source: str = "Manual override") -> Dict[str, Any]:
+        sm = self._state_machine
+        assert sm is not None
+        reason = f"{source} — forced {'ON' if state else 'OFF'}"
+        new_state, changed = sm.force_dehum(state, reason)
+        self._record_control_event(
+            "dehum", state=new_state, hw_changed=changed, override=state, reason=reason, is_override=True
+        )
+        self.notify_state_changed()
+        return self.get_live_system_state()
+
+    def auto_dehum(self, source: str = "Returned to Auto") -> Dict[str, Any]:
+        sm = self._state_machine
+        assert sm is not None
+        new_state, changed, reason = sm.clear_dehum_override()
+        self._record_control_event(
+            "dehum",
+            state=new_state,
+            hw_changed=changed,
+            override=None,
+            reason=f"{source} ({reason})",
+            is_override=False,
+        )
+        self.notify_state_changed()
+        return self.get_live_system_state()
+
+    # ------------------------------------------------------------------
+    # SwitchBot helpers
+    # ------------------------------------------------------------------
+
+    def _load_persisted_switchbots(self, registry: SensorRegistry) -> None:
+        db = SessionLocal()
+        try:
+            rows = db.query(ManagedSwitchBot).all()
+        finally:
+            db.close()
+
+        with self._sb_map_lock:
+            self._sb_forward_map = {}
+            for sb in rows:
+                sensor = SwitchBotSensor(
+                    sensor_id=sb.sensor_id,
+                    name=sb.name,
+                    mac_address=sb.mac_address,
+                    ble_manager=self._ble_manager,
+                    model=sb.model,
+                    forward_to_ha=sb.forward_to_ha,
+                )
+                registry.register(sensor)
+                self._sb_forward_map[sb.mac_address] = bool(sb.forward_to_ha)
+
+        if rows:
+            logger.info("AutomationService: loaded %d persisted SwitchBot sensor(s)", len(rows))
+
+    def refresh_switchbot_index(self) -> None:
+        db = SessionLocal()
+        try:
+            rows = db.query(ManagedSwitchBot).all()
+        finally:
+            db.close()
+        with self._sb_map_lock:
+            self._sb_forward_map = {sb.mac_address: bool(sb.forward_to_ha) for sb in rows}
+
+    def _on_switchbot_ble_update(self, entry: SwitchBotCacheEntry) -> None:
+        with self._sb_map_lock:
+            should_forward = self._sb_forward_map.get(entry.mac_address, False)
+
+        registry = SensorRegistry.instance()
+        for sensor in registry:
+            if isinstance(sensor, SwitchBotSensor) and sensor.mac_address == entry.mac_address:
+                sensor.read()
+                break
+
+        if should_forward and self._mqtt_bridge:
+            self._mqtt_bridge.publish_switchbot_reading(entry)
+
+    # ------------------------------------------------------------------
+    # Accessors
     # ------------------------------------------------------------------
 
     @property
     def state_machine(self) -> Optional[VentDehumStateMachine]:
         return self._state_machine
 
-    def set_vent_override(self, value: Optional[bool]) -> None:
-        if self._state_machine:
-            self._state_machine.vent_override = value
-            logger.info(f"Vent override set to {value!r}")
+    @property
+    def ble_manager(self) -> Optional[SwitchBotBLEManager]:
+        return self._ble_manager
 
-    def set_dehum_override(self, value: Optional[bool]) -> None:
-        if self._state_machine:
-            self._state_machine.dehum_override = value
-            logger.info(f"Dehum override set to {value!r}")
+    @property
+    def mqtt_bridge(self) -> Optional[MQTTBridge]:
+        return self._mqtt_bridge
+
+    def notify_state_changed(self) -> None:
+        if self._mqtt_bridge:
+            self._mqtt_bridge.publish_vent_state()
 
     # ------------------------------------------------------------------
     # Scheduled job
@@ -143,10 +329,20 @@ class AutomationService:
         if self._state_machine is None:
             return
         try:
+            registry = SensorRegistry.instance()
+            for sensor in registry:
+                if sensor.sensor_id not in (OUTDOOR_SENSOR_ID, INDOOR_SENSOR_ID):
+                    try:
+                        sensor.read()
+                    except Exception:  # noqa: BLE001
+                        logger.exception("Error reading sensor %s", sensor.sensor_id)
+
             result = self._state_machine.update()
             if result is None:
                 return
             self._persist(result)
+            if self._mqtt_bridge:
+                self._mqtt_bridge.publish_vent_state()
         except Exception:  # noqa: BLE001
             logger.exception("AutomationService: unhandled error in cycle")
 
@@ -155,13 +351,11 @@ class AutomationService:
     # ------------------------------------------------------------------
 
     def _persist(self, result: dict) -> None:
-        """Write sensor readings, cycle events, and system state to the DB."""
         db = SessionLocal()
         try:
             ts = datetime.now(tz=timezone.utc)
             registry = SensorRegistry.instance()
 
-            # --- Sensor readings ----------------------------------------
             for sensor in registry:
                 reading = sensor.last_reading
                 if reading and reading.is_valid:
@@ -176,31 +370,26 @@ class AutomationService:
                             )
                         )
 
-            # --- Cycle events -------------------------------------------
             if result["vent_changed"]:
-                event_type = "vent_on" if result["effective_vent"] else "vent_off"
                 db.add(
                     CycleEvent(
                         timestamp=ts,
-                        event_type=event_type,
+                        event_type="vent_on" if result["effective_vent"] else "vent_off",
                         reason=result["vent_reason"],
                         is_override=(result["vent_override"] is not None),
                     )
                 )
             if result["dehum_changed"]:
-                event_type = "dehum_on" if result["effective_dehum"] else "dehum_off"
                 db.add(
                     CycleEvent(
                         timestamp=ts,
-                        event_type=event_type,
+                        event_type="dehum_on" if result["effective_dehum"] else "dehum_off",
                         reason=result["dehum_reason"],
                         is_override=(result["dehum_override"] is not None),
                     )
                 )
 
-            # --- System state -------------------------------------------
             self._upsert_system_state(result, db, ts)
-
             db.commit()
         except Exception:  # noqa: BLE001
             logger.exception("AutomationService: DB write failed")
@@ -211,7 +400,6 @@ class AutomationService:
     def _upsert_system_state(
         self, result: dict, db=None, ts: Optional[datetime] = None
     ) -> None:
-        """Insert or update the single SystemState row."""
         close_after = db is None
         if db is None:
             db = SessionLocal()
